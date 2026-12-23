@@ -90,6 +90,7 @@ function saveImportDecodeBoxMon(view, off) {
 		nickname: saveImportText(view, off + 8, 10),
 		metLocation: (mi[0] >>> 8) & 0xFF,
 		partyLevel: view.getUint8(off + 84),
+		status: view.getUint32(off + 80, true),
 		hp: view.getUint16(off + 86, true),
 		maxHP: view.getUint16(off + 88, true),
 	};

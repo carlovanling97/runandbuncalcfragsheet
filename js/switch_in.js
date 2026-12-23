@@ -372,6 +372,90 @@
 		$ta.data('trainer', trainer).val(text).prop('disabled', !trainer);
 	}
 
+	// ---------- turn script per trainer (calc tab, middle column) ----------
+	// Steps live across attempts (RnbStore.global 'scripts'); ticks belong to this attempt ('scriptTicks'),
+	// so a new attempt or "Start over" opens every step again.
+	function scriptSteps(trainer) { return (RnbStore.global('scripts', {})[trainer] || []); }
+	function saveSteps(trainer, steps) { var all = RnbStore.global('scripts', {}); if (steps.length) all[trainer] = steps; else delete all[trainer]; RnbStore.setGlobal('scripts', all); }
+	function scriptTicks(trainer) { return RnbStore.get('scriptTicks', {})[trainer] || {}; }
+	function ensureScriptBox() {
+		var box = document.getElementById('trainer-script-box');
+		if (box) return box;
+		var notes = document.getElementById('trainer-notes-box');
+		if (!notes) return null;
+		box = document.createElement('details');
+		box.id = 'trainer-script-box'; box.className = 'mid-notes si-script';
+		var st = RnbStore.global('tidy', {}); box.open = st.script !== false;
+		box.innerHTML = '<summary>Script <span id="si-script-name"></span> <span id="si-script-count" class="si-script-count"></span><span id="si-script-next" class="si-script-next"></span></summary><div id="si-script-body"></div>';
+		notes.parentNode.insertBefore(box, notes.nextSibling);
+		box.addEventListener('toggle', function () { var t = RnbStore.global('tidy', {}); t.script = box.open; RnbStore.setGlobal('tidy', t); });
+		return box;
+	}
+	function scriptHead(trainer) {
+		var steps = scriptSteps(trainer), ticks = scriptTicks(trainer), done = steps.filter(function (x) { return ticks[x.id]; }).length;
+		var next = steps.filter(function (x) { return !ticks[x.id]; })[0];
+		$('#si-script-name').text(trainer ? '· ' + (window.rnbTrainerName ? window.rnbTrainerName(trainer) : trainer) : '');
+		$('#si-script-count').text(steps.length ? done + '/' + steps.length : '').toggleClass('all', !!steps.length && done === steps.length);
+		$('#si-script-next').text(next && next.a ? 'Next: ' + (next.t ? next.t + ' ' : '') + next.a : '');
+	}
+	function renderScript(force) {
+		var box = ensureScriptBox();
+		if (!box) return;
+		var opp = currentOpponent(), trainer = opp ? opp.trainer : '';
+		scriptHead(trainer);
+		var $b = $('#si-script-body');
+		if (!force && $b.data('trainer') === trainer) return;
+		$b.data('trainer', trainer);
+		if (!trainer) { $b.html('<p class="si-muted">Pick a trainer to write a script.</p>'); return; }
+		var steps = scriptSteps(trainer), ticks = scriptTicks(trainer);
+		$b.html((steps.length ? '<ol class="si-steps">' + steps.map(function (x, i) {
+			var on = !!ticks[x.id];
+			return '<li class="si-step' + (on ? ' done' : '') + '" data-step="' + esc(x.id) + '">' +
+				'<input type="checkbox" class="si-step-tick"' + (on ? ' checked' : '') + ' aria-label="Step done">' +
+				'<input type="text" class="si-step-t" value="' + esc(x.t || '') + '" placeholder="T' + (i + 1) + '" maxlength="5" aria-label="Turn">' +
+				'<div class="si-step-main"><input type="text" class="si-step-a" value="' + esc(x.a || '') + '" placeholder="What you do" aria-label="Step">' +
+				(x.b !== undefined ? '<label class="si-step-if"><span>if</span><input type="text" class="si-step-b" value="' + esc(x.b) + '" placeholder="what happens: what you do then" aria-label="If"></label>' : '') + '</div>' +
+				'<span class="si-step-tools"><button type="button" class="si-step-up" title="Move up" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button>' +
+				'<button type="button" class="si-step-del" title="Remove step" aria-label="Remove step">×</button></span></li>';
+		}).join('') + '</ol>' : '<p class="si-muted">No script yet. Write the fight as steps and tick them off while you play.</p>') +
+			'<div class="si-script-tools"><button type="button" class="si-btn" data-script="add">+ Step</button><button type="button" class="si-btn" data-script="addif">+ If</button><span class="si-grow"></span>' +
+			(steps.length ? '<button type="button" class="si-btn" data-script="reset">Start over</button>' : '') + '</div>');
+	}
+	function newStepId() { return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+	function stepIdOf(el) { return $(el).closest('.si-step').attr('data-step'); }
+	function scriptTrainer() { return $('#si-script-body').data('trainer'); }
+	function editStep(id, fn) { var tr = scriptTrainer(); if (!tr) return; var steps = scriptSteps(tr); steps.forEach(function (x, i) { if (x.id === id) fn(x, i, steps); }); saveSteps(tr, steps); }
+	$(document).on('click', '[data-script]', function () {
+		var tr = scriptTrainer(), act = this.getAttribute('data-script');
+		if (!tr) return;
+		var steps = scriptSteps(tr);
+		if (act === 'reset') { RnbStore.update('scriptTicks', {}, function (all) { delete all[tr]; }); renderScript(true); return; }
+		// "+ If" gives the last step an if-line when it has none, otherwise adds a step with one
+		var last = steps[steps.length - 1];
+		if (act === 'addif' && last && last.b === undefined) last.b = '';
+		else steps.push(act === 'addif' ? {id: newStepId(), t: '', a: '', b: ''} : {id: newStepId(), t: '', a: ''});
+		saveSteps(tr, steps); renderScript(true);
+		var inp = $('#si-script-body .si-step').last().find(act === 'addif' ? '.si-step-b' : '.si-step-a')[0]; if (inp) inp.focus();
+	});
+	$(document).on('change', '.si-step-tick', function () {
+		var tr = scriptTrainer(), id = stepIdOf(this), on = this.checked;
+		RnbStore.update('scriptTicks', {}, function (all) { var t = all[tr] = all[tr] || {}; if (on) t[id] = true; else delete t[id]; });
+		$(this).closest('.si-step').toggleClass('done', on); scriptHead(tr);
+	});
+	$(document).on('input', '.si-step-t, .si-step-a, .si-step-b', function () {
+		var k = this.classList.contains('si-step-t') ? 't' : this.classList.contains('si-step-a') ? 'a' : 'b', v = this.value;
+		editStep(stepIdOf(this), function (x) { x[k] = v; }); scriptHead(scriptTrainer());
+	});
+	$(document).on('keydown', '.si-step-a, .si-step-b', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('[data-script="add"]').click(); } });
+	$(document).on('click', '.si-step-del', function () {
+		var tr = scriptTrainer(), id = stepIdOf(this);
+		saveSteps(tr, scriptSteps(tr).filter(function (x) { return x.id !== id; })); renderScript(true);
+	});
+	$(document).on('click', '.si-step-up', function () {
+		var id = stepIdOf(this);
+		editStep(id, function (x, i, steps) { if (i > 0) { steps.splice(i, 1); steps.splice(i - 1, 0, x); } }); renderScript(true);
+	});
+
 	// ---------- logging ----------
 	function setFainted(trainer, setId, on) {
 		RnbStore.update('fainted', {}, function (all) {
@@ -381,13 +465,15 @@
 			all[trainer] = list;
 		});
 	}
-	function logKO() {
+	// opts.stay: log the KO but keep this Pokémon in the calc (the sprite click); the KO button and K go to the next one
+	function logKO(opts) {
+		var stay = !!(opts && opts.stay === true);
 		var opp = currentOpponent(), me = currentPlayer();
 		if (!opp || !me.set) return;
 		var data = predict();
 		var id = RnbEvents.add({type: 'ko', mine: me, foe: {species: opp.species, trainer: opp.trainer, set: opp.full}});
 		setFainted(opp.trainer, opp.full, true);
-		var next = data && data.next;
+		var next = stay ? null : data && data.next;
 		var prevOpp = opp.full;
 		if (next) { selectTrainer(next.index); $('#firstTurnOutAiOpt').prop('checked', true).change(); } else window.updateSwitchIn(); // a fresh send-in: First Turn Out
 		rnbToast('<b>' + esc(me.species) + '</b> KO\'d <b>' + esc(opp.species) + '</b>' + (next ? '. Next in: <b>' + esc(next.species) + '</b>' : ''), function () {
@@ -443,7 +529,7 @@
 	};
 	window.updateSwitchIn = function () {
 		try {
-			renderNotes();
+			renderNotes(); renderScript(); if (window.rnbHub && rnbHub.renderPrep) rnbHub.renderPrep();
 			render(predict());
 			var o = currentOpponent(), f = o ? faintedFor(o.trainer) : [];
 			if (window.rnbFieldBanner) window.rnbFieldBanner(o ? o.trainer : null);
@@ -476,6 +562,8 @@
 		if (this.closest('#si-dock')) { var sc = document.getElementById('si-strip'); if (sc) sc.scrollIntoView({block: 'center'}); }
 		var box = document.getElementById('trainer-notes-box');
 		if (!box) return;
+		// in the middle column the notes stay open: the button jumps to them
+		if (box.classList.contains('mid-notes')) { box.open = true; box.scrollIntoView({block: 'center'}); $('#trainer-notes').focus(); this.setAttribute('aria-expanded', true); return; }
 		box.open = !box.open;
 		this.setAttribute('aria-expanded', box.open);
 		if (box.open) $('#trainer-notes').focus();
@@ -546,13 +634,23 @@
 		var tip = opp ? (ko ? opp.species + ' KO\'d. Click to undo' : 'Click: ' + myName() + ' KO\'d ' + opp.species + ' (K)') : '';
 		img.title = tip; img.setAttribute('aria-label', tip);
 	}
+	// a short "+1 Frag!" over their sprite, like the Emerald Imperium calculator
+	function fragPop(text, minus) {
+		var host = document.getElementById('p2'), img = host && host.querySelector('img.poke-anim');
+		if (!host) return;
+		var el = document.createElement('span'); el.className = 'frag-pop' + (minus ? ' minus' : ''); el.textContent = text; el.setAttribute('aria-hidden', 'true');
+		if (img && !img.hidden) { el.style.right = (host.getBoundingClientRect().right - img.getBoundingClientRect().right + img.offsetWidth / 2) + 'px'; }
+		host.appendChild(el);
+		setTimeout(function () { el.remove(); }, 1000);
+	}
 	function animClick() {
 		var opp = currentOpponent();
 		if (!opp) return;
 		if (faintedFor(opp.trainer).indexOf(opp.full) !== -1) {
 			var p = trainerParty(opp.trainer).filter(function (x) { return x.setId === opp.full; })[0];
 			undoKO(opp.trainer, opp.full, p ? p.index : 0);
-		} else logKO();
+			fragPop('-1 Frag', true);
+		} else if (currentPlayer().set) { logKO({stay: true}); fragPop('+1 Frag!'); }
 	}
 	$(document).on('click', '#p2 img.poke-anim', animClick);
 	$(document).on('keydown', '#p2 img.poke-anim', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); animClick(); } });

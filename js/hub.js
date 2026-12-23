@@ -99,10 +99,10 @@
 			// Run & Bun only has the Super Rod; the ROM still holds unused Old and Good Rod tables.
 			var slots = function (r) { var out = {}; Object.keys(r).forEach(function (m) { if (m === 'oldrod' || m === 'goodrod') return; out[m] = r[m].map(function (x) { return {sp: x[0], rate: x[1], min: x[2], max: x[3]}; }); }); return out; };
 			if (r) a.methods = slots(r);
+			else a.methods.other = a.mons.map(function (m) { return {sp: speciesName(m), rate: 0}; });
 			// several maps, one encounter: Granite Cave 1F, B1F, B2F and Steven's Room each keep their own table
 			var fl = ROM.floors && ROM.floors[a.romName || a.name];
 			if (fl) a.floors = fl.map(function (f) { return {name: f.name, methods: slots(f.methods)}; });
-			else a.methods.other = a.mons.map(function (m) { return {sp: speciesName(m), rate: 0}; });
 			var seen = {};
 			a.species = [];
 			Object.keys(a.methods).forEach(function (m) { a.methods[m].forEach(function (x) { if (!seen[x.sp]) { seen[x.sp] = 1; a.species.push(x.sp); } }); });
@@ -798,87 +798,57 @@
 	// evolution line, NG+ included) are struck through; a caught area is "done".
 	var encFilter = {scope: 'next', showLocked: false, foldDone: true};
 	function renderEnc() {
-		var s = runState(), view = el('hub-enc'), nbi = nextBossIndex(s);
-		var scope = encFilter.scope;
-		var areas = AREAS.filter(function (a) {
-			if (scope === 'all') return true;
-			if (scope === 'open') return !(s.areas[a.name] && s.areas[a.name].status);
-			if (scope === 'next') return a.split === nbi || a.split === nbi + 1;
-			return String(a.split) === scope;
-		});
+		// one overview like the tracker sheet: every area in game order, side by side, no split filter
+		var s = runState(), view = el('hub-enc');
+		var areas = AREAS.slice();
 		var html = '<div class="hub-head"><div><h2>Encounters</h2></div></div>';
-		html += '<div class="hub-toolbar"><div class="seg" role="group" aria-label="Areas">' + [['next', 'This split and next'], ['open', 'Open areas'], ['all', 'All areas']].map(function (o) {
-			return '<button type="button" class="' + (scope === o[0] ? 'on' : '') + '" data-enc-scope="' + o[0] + '">' + o[1] + '</button>';
-		}).join('') + '</div><select id="enc-split" aria-label="Split"><option value="">Pick a split…</option>' + P.bosses.map(function (b, i) {
-			return '<option value="' + i + '"' + (scope === String(i) ? ' selected' : '') + '>' + (i + 1) + '. ' + esc(splitShort(i)) + '</option>';
-		}).join('') + '</select>' +
+		html += '<div class="hub-toolbar">' +
 			'<label class="hub-check"><input type="checkbox" id="enc-fold"' + (encFilter.foldDone ? ' checked' : '') + '> Fold done areas</label>' +
-			'<label class="hub-check"><input type="checkbox" id="enc-locked"' + (encFilter.showLocked ? ' checked' : '') + '> Show Surf and rods you lack</label>' +
+			'<label class="hub-check"><input type="checkbox" id="enc-locked"' + (encFilter.showLocked ? ' checked' : '') + '> Show Surf and Super Rod before you have them</label>' +
 			'<span class="hub-muted">' + areas.length + ' areas</span></div>';
 		if (!areas.length) { view.innerHTML = html + '<div class="hub-empty"><h3>No areas here</h3><p>Pick another split or show all areas.</p></div>'; return; }
-		// one column group per table: an area with floors gets a group per floor under one header and one status
-		var cols = [];
-		areas.forEach(function (a) { tablesOf(a).forEach(function (tb, k) { cols.push({a: a, tb: tb, first: k === 0}); }); });
-		var hasFloors = areas.some(function (a) { return a.floors; });
-		var methods = METHODS.filter(function (m) { return cols.some(function (c) { return c.tb.methods[m[0]] && c.tb.methods[m[0]].length; }); });
-		html += '<div class="enc-wrap"><table class="enc"><thead><tr><th class="enc-m" rowspan="' + (hasFloors ? 3 : 2) + '"></th>';
-		areas.forEach(function (a) {
-			var e = s.areas[a.name] || {}, st = e.status || '';
-			var dl = dexLoc(a.romName || a.name);
-			html += '<th colspan="' + tablesOf(a).length * 3 + '" class="enc-area st-' + (st || 'none') + '"><span class="enc-split">' + (a.split + 1) + ' · ' + esc(splitShort(a.split)) + '</span>' + esc(a.name) +
-				(dl ? ' <a href="#" class="enc-dex" data-dex="' + esc(dl) + '" title="Open ' + esc(a.name) + ' in the Pokédex">Dex</a>' : '') + '</th>';
-		});
-		html += '</tr><tr>';
-		if (hasFloors) {
-			cols.forEach(function (c) {
-				var fd = c.tb.name ? dexLoc(c.a.romName || c.a.name, c.tb.name) : '';
-				html += '<th colspan="3" class="enc-floor' + (c.first ? ' enc-gfirst' : '') + '">' + (fd ? '<a href="#" class="enc-dex" data-dex="' + esc(fd) + '" title="Open in the Pokédex">' + esc(c.tb.name) + '</a>' : esc(c.tb.name)) + '</th>';
+		// one column per area, like the tracker sheet; an area with several maps (Granite Cave) gets a column per floor under one header and one status
+		var done = function (a) { var e = s.areas[a.name]; return encFilter.foldDone && e && e.status; };
+		var capNow = currentCap(s);
+		var methodBlock = function (a, tb, m, e, fam) {
+			var list = tb.methods[m[0]] || [];
+			if (!list.length) return '';
+			var shown = done(a) ? list.filter(function (x) { return e.mon && toId(speciesName(e.mon)) === toId(x.sp); }) : list;
+			if (!shown.length) return '';
+			if (!canUse(s, m[0]) && !encFilter.showLocked) return '<div class="enc-mh locked">' + m[1] + ' <button type="button" class="hub-link" data-enc-unlock>needs ' + esc(NEEDS[m[0]] || m[1]) + ' · ' + list.length + '</button></div>';
+			var fr = e.status ? 0 : list.reduce(function (t, y) { return t + (fam[famKey(y.sp)] ? 0 : (y.rate || 0)); }, 0), tot = list.reduce(function (t, y) { return t + (y.rate || 0); }, 0);
+			var h = '<div class="enc-mh' + (canUse(s, m[0]) ? '' : ' locked') + '">' + m[1] + '</div><table class="enc enc-t' + (canUse(s, m[0]) ? '' : ' locked') + '"><tbody>';
+			shown.forEach(function (x) {
+				var taken = fam[famKey(x.sp)], chosen = e.mon && toId(speciesName(e.mon)) === toId(x.sp);
+				var lv = x.min ? x.min + (x.max && x.max !== x.min ? '-' + x.max : '') : '';
+				var over = x.min && x.min > capNow, part = !over && x.max && x.max > capNow;
+				h += '<tr><td class="enc-lv' + (over ? ' over' : part ? ' part' : '') + '"' + (over ? ' title="Above the level cap (' + capNow + ')"' : part ? ' title="Partly above the level cap (' + capNow + ')"' : '') + '>' + lv + '</td><td class="enc-sp' + (taken ? ' dupe' : '') + (chosen ? ' chosen' : '') + '" title="' + esc(x.sp + (taken ? ' · dupe: same evolution line as ' + (taken === 'NG+' ? 'a Pokémon of your earlier run (NG+)' : 'your catch in ' + taken) : '')) + '">' +
+						'<span class="enc-name" data-dex="' + esc(dexMon(x.sp)) + '" title="Open ' + esc(x.sp) + ' in the Pokédex">' + sprite(x.sp, 'xs') + '<span>' + esc(x.sp) + '</span></span>' + (x.rate && taken && !e.status ? '<small title="' + x.rate + '% before dupes: the dupes clause skips it">skip</small>' : x.rate ? '<small' + (!taken && fr && fr < tot ? ' title="' + x.rate + '% before dupes, ' + Math.round(x.rate / fr * 100) + '% with the dupes clause"' : '') + '>' + (!taken && fr && fr < tot ? '<b>' + Math.round(x.rate / fr * 100) + '%</b>' : x.rate + '%') + '</small>' : '') + '</td>' +
+						'<td class="enc-ck"><input type="checkbox" data-enc-area="' + esc(a.name) + '" data-enc-sp="' + esc(x.sp) + '"' + (chosen ? ' checked' : '') + ' aria-label="Caught ' + esc(x.sp) + '"></td></tr>';
 			});
-			html += '</tr><tr>';
-		}
+			return h + '</tbody></table>';
+		};
+		html += '<div class="enc-board">';
 		areas.forEach(function (a) {
-			var e = s.areas[a.name] || {}, st = e.status || '';
+			var e = s.areas[a.name] || {}, st = e.status || '', fam = caughtFamilies(s, a.name), tbs = tablesOf(a);
+			var dl = dexLoc(a.romName || a.name);
 			var txt = st === 'caught' ? 'Caught' + (e.nick ? ': ' + e.nick : '') : st === 'dead' ? 'Dead' + (e.nick ? ': ' + e.nick : '') : st === 'failed' ? 'Failed' : st === 'skipped' ? 'Skipped' : 'No encounter yet';
-			html += '<th colspan="' + tablesOf(a).length * 3 + '" class="enc-state st-' + (st || 'none') + '"><select class="enc-st" data-enc-status="' + esc(a.name) + '" aria-label="Status of ' + esc(a.name) + '" title="' + esc(txt) + '">' +
+			html += '<section class="enc-col st-' + (st || 'none') + (tbs.length > 1 ? ' floors' : '') + '"><div class="enc-top"><div class="enc-area">' + esc(a.name) +
+				(dl ? ' <a href="#" class="enc-dex" data-dex="' + esc(dl) + '" title="Open ' + esc(a.name) + ' in the Pokédex">Dex</a>' : '') + '</div>' +
+				'<div class="enc-state st-' + (st || 'none') + '"><select class="enc-st" data-enc-status="' + esc(a.name) + '" aria-label="Status of ' + esc(a.name) + '" title="' + esc(txt) + '">' +
 				[['', 'No encounter yet'], ['caught', 'Caught' + (st === 'caught' && e.nick ? ': ' + e.nick : '')], ['dead', 'Dead' + (st === 'dead' && e.nick ? ': ' + e.nick : '')], ['failed', 'Failed'], ['skipped', 'Skipped']].map(function (o) {
 					return '<option value="' + o[0] + '"' + (st === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
-				}).join('') + '</select></th>';
+				}).join('') + '</select></div></div><div class="enc-subs">';
+			tbs.forEach(function (tb) {
+				var fd = tb.name ? dexLoc(a.romName || a.name, tb.name) : '';
+				var body = METHODS.map(function (m) { return methodBlock(a, tb, m, e, fam); }).join('');
+				if (!body && tb.name && done(a)) return;
+				html += '<div class="enc-sub">' + (tb.name ? '<div class="enc-floor">' + (fd ? '<a href="#" class="enc-dex" data-dex="' + esc(fd) + '" title="Open in the Pokédex">' + esc(tb.name) + '</a>' : esc(tb.name)) + '</div>' : '') +
+					(body || '<p class="enc-none">' + (done(a) ? '' : 'Nothing here') + '</p>') + '</div>';
+			});
+			html += '</div></section>';
 		});
-		html += '</tr></thead><tbody>';
-		// a done area folds to its catch; a method you cannot use yet folds to one line
-		var done = function (a) { var e = s.areas[a.name]; return encFilter.foldDone && e && e.status; };
-		var listOf = function (c, m) {
-			var a = c.a, list = c.tb.methods[m] || [];
-			if (!done(a)) return list;
-			var e = s.areas[a.name];
-			return list.filter(function (x) { return e.mon && toId(speciesName(e.mon)) === toId(x.sp); });
-		};
-		methods.forEach(function (m) {
-			if (!canUse(s, m[0]) && !encFilter.showLocked) {
-				var n = cols.reduce(function (t, c) { return t + (c.tb.methods[m[0]] || []).length; }, 0);
-				html += '<tr class="enc-first locked enc-fold"><th class="enc-m">' + m[1] + '</th><td colspan="' + cols.length * 3 + '" class="enc-foldcell"><button type="button" class="hub-link" data-enc-unlock>needs ' + esc(NEEDS[m[0]] || m[1]) + ' · ' + n + ' Pokémon</button></td></tr>';
-				return;
-			}
-			var rows = Math.max.apply(null, cols.map(function (c) { return listOf(c, m[0]).length; }));
-			if (!rows) return;
-			for (var i = 0; i < rows; i++) {
-				html += '<tr class="' + (i === 0 ? 'enc-first' : '') + (canUse(s, m[0]) ? '' : ' locked') + '">' + (i === 0 ? '<th class="enc-m" rowspan="' + rows + '">' + m[1] + '</th>' : '');
-				cols.forEach(function (c) {
-					var a = c.a, list = c.tb.methods[m[0]] || [], x = listOf(c, m[0])[i], e = s.areas[a.name] || {}, gf = c.first ? ' enc-gfirst' : '';
-					if (!x) { html += '<td class="enc-e' + gf + '" colspan="3"></td>'; return; }
-					var fam = caughtFamilies(s, a.name), taken = fam[famKey(x.sp)];
-					var fr = e.status ? 0 : list.reduce(function (t, y) { return t + (fam[famKey(y.sp)] ? 0 : (y.rate || 0)); }, 0), tot = list.reduce(function (t, y) { return t + (y.rate || 0); }, 0);
-					var chosen = e.mon && toId(speciesName(e.mon)) === toId(x.sp);
-					var lv = x.min ? x.min + (x.max && x.max !== x.min ? '-' + x.max : '') : '';
-					var capNow = currentCap(s), over = x.min && x.min > capNow, part = !over && x.max && x.max > capNow;
-				html += '<td class="enc-lv' + gf + (over ? ' over' : part ? ' part' : '') + '"' + (over ? ' title="Above the level cap (' + capNow + ')"' : part ? ' title="Partly above the level cap (' + capNow + ')"' : '') + '>' + lv + '</td><td class="enc-sp' + (taken ? ' dupe' : '') + (chosen ? ' chosen' : '') + '" title="' + esc(x.sp + (taken ? ' · dupe: same evolution line as ' + (taken === 'NG+' ? 'a Pokémon of your earlier run (NG+)' : 'your catch in ' + taken) : '')) + '">' +
-						'<span class="enc-name" data-dex="' + esc(dexMon(x.sp)) + '" title="Open ' + esc(x.sp) + ' in the Pokédex">' + sprite(x.sp, 'xs') + '<span>' + esc(x.sp) + '</span></span>' + (x.rate && taken && !e.status ? '<small title="' + x.rate + '% before dupes: the dupes clause skips it">skip</small>' : x.rate ? '<small' + (!taken && fr && fr < tot ? ' title="' + x.rate + '% before dupes, ' + Math.round(x.rate / fr * 100) + '% with the dupes clause"' : '') + '>' + (!taken && fr && fr < tot ? '<b>' + Math.round(x.rate / fr * 100) + '%</b>' : x.rate + '%') + '</small>' : '') + '</td>' +
-						'<td class="enc-ck"><input type="checkbox" data-enc-area="' + esc(a.name) + '" data-enc-sp="' + esc(x.sp) + '"' + (chosen ? ' checked' : '') + ' aria-label="Caught ' + esc(x.sp) + '"></td>';
-				});
-				html += '</tr>';
-			}
-		});
-		html += '</tbody></table></div>';
+		html += '</div>';
 		view.innerHTML = html;
 	}
 
@@ -948,6 +918,11 @@
 		});
 		s.open = {}; s.lastSync = new Date().toISOString();
 		saveRun(s);
+		// party condition at the moment of the save: HP, status and level, for the pre-fight checklist
+		RnbStore.set('partyState', {t: s.lastSync, mons: mons.party.map(function (m) {
+			var sp = RNB_MONS[m.species - 1] || '';
+			return {sp: sp, nick: m.nickname && toId(m.nickname) !== toId(sp) ? m.nickname : '', lv: m.partyLevel, hp: m.hp, max: m.maxHP, status: m.status >>> 0, item: m.item};
+		}).filter(function (m) { return m.sp; })});
 		if (replaceBox) importBox(mons);
 		updateCounts();
 		if (current !== 'calc') renderCurrent();
@@ -1448,9 +1423,10 @@
 	var muTid = null;
 	function renderMatchups() {
 		var view = el('hub-matchups'), s = runState();
-		var tid = RnbStore.get('muTrainer', null);
-		if (!tid || !P.trainers[tid]) tid = currentTrainerId();
+		// follows the calculator: its opponent is the trainer here; picking one here loads it there
+		var calcT = currentTrainerId(), tid = calcT && P.trainers[calcT] ? calcT : RnbStore.get('muTrainer', null);
 		if (!P.trainers[tid]) tid = P.order[0];
+		if (RnbStore.get('muTrainer', null) !== tid) RnbStore.set('muTrainer', tid);
 		var t = P.trainers[tid], cap = currentCap(s);
 		muTid = tid; lrUsedNow = false;
 		var bring = (RnbStore.get('bring', {})[tid] || []), bringAlive = bring.filter(function (id) { return !isDead(id.substring(0, id.indexOf(' ('))); }).length, atCap = !!RnbStore.get('muAtCap', true), showDead = !!RnbStore.get('muDead', false), detail = RnbStore.get('muDetail', false);
@@ -1469,7 +1445,7 @@
 				return '<option value="' + esc(id) + '"' + (id === tid ? ' selected' : '') + '>' + esc(tname(id)) + (inf && inf.boss ? '  ★ Boss' : '') + (inf && inf.double ? '  · Double' : '') + '</option>';
 			}).join('') + '</optgroup>';
 		});
-		html += '</select><button type="button" class="hub-btn" id="mu-current">Use calc\'s opponent</button><button type="button" class="hub-btn primary" data-fight="' + esc(tid) + '">Open in calculator</button>' +
+		html += '</select><span class="hub-muted mu-sync" title="Matchups and the calculator show the same trainer">synced with the calculator</span><button type="button" class="hub-btn primary" data-fight="' + esc(tid) + '">Open in calculator</button>' +
 			'<span class="tb-sep"></span><label class="hub-check"><input type="checkbox" id="mu-cap"' + (atCap ? ' checked' : '') + '> At level cap ' + cap + '</label>' +
 			'<label class="hub-check"><input type="checkbox" id="mu-detail"' + (detail ? ' checked' : '') + '> Moves and rolls</label>' +
 			'<label class="hub-check"><input type="checkbox" id="mu-dead"' + (showDead ? ' checked' : '') + '> Show dead</label>' +
@@ -1487,6 +1463,7 @@
 			return;
 		}
 		var field = createField();
+		var nowMe = $('#p1 input.set-selector').val() || '', nowThem = $('input.opposing').val() || '';
 		var fz = RnbStore.get('fainted', {})[t.id] || [];
 		var theirs = t.team.map(function (m, j) { var id = m[0] + ' (' + t.id + ')'; return {id: id, idx: j, species: m[0], level: m[1], item: m[2], mon: rnbBuildSetPokemon(id), ko: fz.indexOf(id) !== -1}; });
 		var nFz = theirs.filter(function (o) { return o.ko; }).length;
@@ -1509,7 +1486,7 @@
 		html += '<div class="mu-wrap"><table class="mu-table' + (detail ? '' : ' compact') + '" style="width:' + Math.min(100, Math.round((240 + theirs.length * 260) / 1270 * 100)) + '%"><thead><tr><th class="mu-corner">' + esc(tname(t.id)) + trainerTags(t.id) + '<small>Max Lv ' + t.maxLv + (nFz && !showFz ? ' · ' + nFz + ' of theirs KO\'d, hidden' : '') + '</small></th>';
 		theirs.forEach(function (o, j) {
 			var sp = grid.length && grid[0][j] ? grid[0][j].sThem : '';
-			html += '<th' + (o.ko ? ' class="ko" title="Fainted in this battle"' : '') + '>' + sprite(o.species, 'md' + (o.ko ? ' grey' : '')) + '<div class="mu-th-name">' + esc(o.species) + '</div><small>' + (o.ko ? 'Fainted' : 'Lv ' + o.level + (sp ? ' · Spe ' + sp : '')) + '</small>' + (o.item ? '<small class="mu-item">' + esc(o.item) + '</small>' : '') + '</th>';
+			html += '<th class="' + (o.ko ? 'ko' : '') + (o.id === nowThem ? ' mu-now' : '') + '"' + (o.ko ? ' title="Fainted in this battle"' : o.id === nowThem ? ' title="In the calculator now"' : '') + '>' + sprite(o.species, 'md' + (o.ko ? ' grey' : '')) + '<div class="mu-th-name">' + esc(o.species) + '</div><small>' + (o.ko ? 'Fainted' : 'Lv ' + o.level + (sp ? ' · Spe ' + sp : '')) + '</small>' + (o.item ? '<small class="mu-item">' + esc(o.item) + '</small>' : '') + '</th>';
 		});
 		html += '</tr></thead><tbody>';
 		var lastGroup = '';
@@ -1517,7 +1494,7 @@
 			if (r.y.group !== lastGroup) { html += '<tr class="mu-group"><th colspan="' + (theirs.length + 1) + '">' + esc(r.y.group === 'Team' ? 'Party' : r.y.group) + '</th></tr>'; lastGroup = r.y.group; }
 			var spe = grid[i][0] ? grid[i][0].sMe : '', overCap = r.y.level && r.y.level > cap && !atCap, dead = isDead(r.y.species);
 			var brought = bring.indexOf(r.y.id) !== -1;
-			html += '<tr class="' + (dead ? 'dead' : '') + (brought ? ' brought' : '') + '"><th class="mu-me">' + (dead ? '' : '<input type="checkbox" class="mu-bring" data-id="' + esc(r.y.id) + '"' + (brought ? ' checked' : '') + ' title="Bring to this fight" aria-label="Bring ' + esc(label(r.y.species)) + '">') + sprite(r.y.species, 'md' + (dead ? ' grey' : '')) + '<div><b>' + esc(nickFor(r.y.species) || r.y.species) + '</b><small>' +
+			html += '<tr class="' + (dead ? 'dead' : '') + (brought ? ' brought' : '') + (r.y.id === nowMe ? ' mu-now-row' : '') + '"><th class="mu-me">' + (dead ? '' : '<input type="checkbox" class="mu-bring" data-id="' + esc(r.y.id) + '"' + (brought ? ' checked' : '') + ' title="Bring to this fight" aria-label="Bring ' + esc(label(r.y.species)) + '">') + sprite(r.y.species, 'md' + (dead ? ' grey' : '')) + '<div><b>' + esc(nickFor(r.y.species) || r.y.species) + '</b><small>' +
 				(spe ? 'Spe ' + spe + ' · ' : '') + 'Lv ' + esc(r.mon.level) + (nickFor(r.y.species) ? ' · ' + esc(r.y.species) : '') + '</small>' +
 				(overCap ? '<span class="hub-pill dead">over cap</span>' : '') + (dead ? '<span class="hub-pill dead">dead</span>' : '') +
 				(function () { var rs = runState(), ar = areaOfSpecies(r.y.species, rs); return ar && nickClash(rs, ar) ? ' <span class="hub-pill" title="Two of your Pokémon share this nickname: logs show the species too">same name</span>' : ''; })() +
@@ -1528,7 +1505,7 @@
 				var spdTip = (c.risk && faster ? c.risk + ': they can still move first. ' : '') + (c.prio ? (faster ? 'You move first: ' + c.out.move : 'They move first: ' + c.inn.move) + ' has priority' : tie ? 'Speed tie: the AI moves first' : faster ? 'You move first' : 'They move first');
 				if (theirs[j].ko) { html += '<td class="mu-cell ko" title="Fainted in this battle"></td>'; return; }
 				var glyph = {win: '▲▲', good: '▲', even: '=', bad: '▼', lose: '▼▼'}[c.cls];
-				html += '<td class="mu-cell ' + c.cls + (isBest ? (best[j].good ? ' best' : ' leastbad') : '') + '" data-me="' + esc(r.y.id) + '" data-them-index="' + (t.first + theirs[j].idx) + '" title="' +
+				html += '<td class="mu-cell ' + c.cls + (isBest ? (best[j].good ? ' best' : ' leastbad') : '') + (theirs[j].id === nowThem ? ' mu-now-col' : '') + (theirs[j].id === nowThem && r.y.id === nowMe ? ' mu-now-cell' : '') + '" data-me="' + esc(r.y.id) + '" data-them-index="' + (t.first + theirs[j].idx) + '" title="' +
 					esc('You: ' + c.out.move + ' ' + fmt(c.out.min) + '-' + fmt(c.out.max) + '% (' + koLabel(c.out) + ')\nThem: ' + c.inn.move + ' ' + fmt(c.inn.min) + '-' + fmt(c.inn.max) + '% (' + koLabel(c.inn) + ')') + '">' +
 					'<span class="mu-v">' +
 					'<span class="mu-spd ' + (tie ? 'tie' : faster ? 'up' : 'down') + (c.prio ? ' prio' : '') + '" title="' + esc(spdTip) + '">' + (tie ? '=' : faster ? '↑' : '↓') + (c.prio ? '<sup>+</sup>' : '') + (c.risk && faster ? '<sup>?</sup>' : '') + '</span>' +
@@ -1595,6 +1572,84 @@
 			var h = $(this).closest('.poke-info').find('.analysis').attr('href') || '', sp = h.replace(/\/$/, '').split('/').pop();
 			openDex(sp ? 'pokemon/' + toId(sp) : '');
 		});
+	});
+
+	// ---------- before the fight: a checklist above the trainer notes ----------
+	// Automatic rows come from the party in your last save (HP, status, level against the cap).
+	// Your own rows are one list for every fight; ticks count per trainer and per attempt.
+	var PREP_DEFAULT = ['Saved the game', 'Lead in the first slot', 'Held items set', 'Healing items in the bag'];
+	function prepList() {
+		var l = RnbStore.global('prepList', null);
+		if (!l) { l = PREP_DEFAULT.map(function (t, i) { return {id: 'p' + i, text: t}; }); RnbStore.setGlobal('prepList', l); }
+		return l;
+	}
+	function statusName(st) {
+		if (!st) return '';
+		if (st & 7) return 'asleep';
+		return st & 0x80 ? 'badly poisoned' : st & 8 ? 'poisoned' : st & 0x10 ? 'burned' : st & 0x20 ? 'frozen' : st & 0x40 ? 'paralysed' : 'status';
+	}
+	function prepTrainer() { var f = $('input.opposing').val() || '', o = f.indexOf(' ('); return o === -1 ? '' : f.substring(o + 2, f.lastIndexOf(')')); }
+	function prepAuto() {
+		var ps = RnbStore.get('partyState', null);
+		if (!ps || !ps.mons || !ps.mons.length) return [{ok: null, label: 'HP, status and levels', info: 'Sync from save on Run to check these'}];
+		var nm = function (m) { return m.nick || m.sp; }, cap = currentCap(runState());
+		var hurt = ps.mons.filter(function (m) { return m.hp < m.max; }), sick = ps.mons.filter(function (m) { return m.status; }), over = ps.mons.filter(function (m) { return cap && m.lv > cap; });
+		return [
+			{ok: !hurt.length, label: 'Full HP', info: hurt.length ? hurt.map(function (m) { return nm(m) + ' ' + (m.hp ? m.hp + '/' + m.max : 'fainted'); }).join(', ') : ps.mons.length + ' in the party'},
+			{ok: !sick.length, label: 'No status', info: sick.map(function (m) { return nm(m) + ' ' + statusName(m.status); }).join(', ')},
+			{ok: !over.length, label: 'Level cap ' + cap, info: over.length ? over.map(function (m) { return nm(m) + ' Lv ' + m.lv; }).join(', ') + ' above the cap' : ''}
+		].map(function (r) { r.src = ps.t; return r; });
+	}
+	function renderPrep(force) {
+		var notes = document.getElementById('trainer-notes-box');
+		if (!notes) return;
+		var box = document.getElementById('prep-box');
+		if (!box) {
+			box = document.createElement('details'); box.id = 'prep-box'; box.className = 'mid-notes prep-box';
+			box.open = RnbStore.global('tidy', {}).prep !== false;
+			box.innerHTML = '<summary>Before the fight <span id="prep-name"></span> <span id="prep-count" class="si-script-count"></span><span id="prep-issues" class="si-script-next"></span></summary><div id="prep-auto"></div><ul id="prep-own" class="prep-own"></ul>' +
+				'<div class="si-script-tools"><button type="button" class="si-btn" data-prep="add">+ Check</button><span class="si-grow"></span><button type="button" class="si-btn" data-prep="clear">Untick all</button></div>';
+			notes.parentNode.insertBefore(box, notes);
+			box.addEventListener('toggle', function () { var t = RnbStore.global('tidy', {}); t.prep = box.open; RnbStore.setGlobal('tidy', t); });
+		}
+		var tr = prepTrainer(), auto = prepAuto(), list = prepList(), ticks = (RnbStore.get('prepTicks', {})[tr] || {});
+		var known = auto.filter(function (r) { return r.ok !== null; });
+		var done = known.filter(function (r) { return r.ok; }).length + list.filter(function (x) { return ticks[x.id]; }).length, total = known.length + list.length;
+		$('#prep-name').text(tr ? '· ' + tname(tr) : '');
+		$('#prep-count').text(total ? done + '/' + total : '').toggleClass('all', total > 0 && done === total);
+		$('#prep-issues').text(auto.filter(function (r) { return r.ok === false; }).map(function (r) { return r.info; }).join(' · '));
+		el('prep-auto').innerHTML = auto.map(function (r) {
+			return '<div class="prep-row auto ' + (r.ok === null ? 'unknown' : r.ok ? 'ok' : 'bad') + '"><span class="prep-mark" aria-hidden="true">' + (r.ok === null ? '?' : r.ok ? '✓' : '!') + '</span><b>' + esc(r.label) + '</b>' +
+				(r.info ? '<span class="prep-info">' + esc(r.info) + '</span>' : '') + (r.src && r.ok !== null ? '<span class="prep-src" title="Read from your save when it was last synced">from save ' + esc(fmtTime(r.src).split(' ').pop()) + '</span>' : '') + '</div>';
+		}).join('');
+		var own = $('#prep-own');
+		if (!force && own.data('trainer') === tr && own.children().length === list.length) { own.find('li').each(function () { var on = !!ticks[this.getAttribute('data-prep-id')]; this.classList.toggle('done', on); $(this).find('input[type=checkbox]').prop('checked', on); }); return; }
+		own.data('trainer', tr).html(list.map(function (x) {
+			var on = !!ticks[x.id];
+			return '<li class="prep-row' + (on ? ' done' : '') + '" data-prep-id="' + esc(x.id) + '"><input type="checkbox"' + (on ? ' checked' : '') + (tr ? '' : ' disabled') + ' aria-label="Done">' +
+				'<input type="text" class="prep-text" value="' + esc(x.text) + '" placeholder="Something to check" aria-label="Check"><button type="button" class="prep-del" title="Remove from the list" aria-label="Remove">×</button></li>';
+		}).join(''));
+	}
+	$(document).on('change', '#prep-own input[type=checkbox]', function () {
+		var tr = prepTrainer(), id = $(this).closest('li').attr('data-prep-id'), on = this.checked;
+		if (!tr) return;
+		RnbStore.update('prepTicks', {}, function (all) { var t = all[tr] = all[tr] || {}; if (on) t[id] = true; else delete t[id]; });
+		renderPrep();
+	});
+	$(document).on('input', '#prep-own .prep-text', function () {
+		var id = $(this).closest('li').attr('data-prep-id'), v = this.value, l = prepList();
+		l.forEach(function (x) { if (x.id === id) x.text = v; }); RnbStore.setGlobal('prepList', l);
+	});
+	$(document).on('keydown', '#prep-own .prep-text', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('[data-prep="add"]').click(); } });
+	$(document).on('click', '#prep-own .prep-del', function () {
+		var id = $(this).closest('li').attr('data-prep-id');
+		RnbStore.setGlobal('prepList', prepList().filter(function (x) { return x.id !== id; })); renderPrep(true);
+	});
+	$(document).on('click', '[data-prep]', function () {
+		var act = this.getAttribute('data-prep'), tr = prepTrainer();
+		if (act === 'clear') { if (tr) RnbStore.update('prepTicks', {}, function (all) { delete all[tr]; }); renderPrep(true); return; }
+		var l = prepList(); l.push({id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text: ''}); RnbStore.setGlobal('prepList', l);
+		renderPrep(true); var inp = $('#prep-own .prep-text').last()[0]; if (inp) inp.focus();
 	});
 
 	// ---------- reset history: every run that ended, with why ----------
@@ -1775,7 +1830,12 @@
 
 	// ---------- events ----------
 	$(document).on('click', '.hub-tab', function () { showTab(this.getAttribute('data-tab')); });
-	$(document).on('click', '[data-tab-go]', function () { var mu = this.getAttribute('data-mu'); if (mu) RnbStore.set('muTrainer', mu); showTab(this.getAttribute('data-tab-go')); });
+	$(document).on('click', '[data-tab-go]', function () {
+		var mu = this.getAttribute('data-mu');
+		// Matchups follows the calculator, so a trainer picked elsewhere is loaded there too
+		if (mu) { RnbStore.set('muTrainer', mu); if (P.trainers[mu] && P.trainers[mu].first !== undefined) selectTrainer(P.trainers[mu].first); }
+		showTab(this.getAttribute('data-tab-go'));
+	});
 	$(document).on('click', '#hub-views [data-fight]', function () { fightTrainer(this.getAttribute('data-fight')); });
 	$(document).on('click', '#hub-theme', function () { if (typeof toggleTheme === 'function') toggleTheme(); });
 	$(document).on('change', '#hub-profile', function () { RnbStore.switchTo(this.value); location.reload(); });
@@ -1909,7 +1969,11 @@
 	$(document).on('change', '#tr-boss', function () { trainerFilter.boss = this.checked; renderTrainers(); });
 	$(document).on('change', '#tr-allmoves', function () { trainerFilter.moves = this.checked; renderTrainers(); });
 	$(document).on('change', '#tr-hide', function () { trainerFilter.hideBeaten = this.checked; renderTrainers(); });
-	$(document).on('change', '#mu-trainer', function () { RnbStore.set('muTrainer', this.value); renderMatchups(); });
+	$(document).on('change', '#mu-trainer', function () {
+		var t = P.trainers[this.value]; RnbStore.set('muTrainer', this.value);
+		if (t) selectTrainer(t.first); // the calculator follows, without leaving this tab
+		renderMatchups();
+	});
 	$(document).on('change', '#mu-cap', function () { RnbStore.set('muAtCap', this.checked); renderMatchups(); });
 	$(document).on('change', '#mu-detail', function () { RnbStore.set('muDetail', this.checked); renderMatchups(); });
 	$(document).on('change', '#mu-dead', function () { RnbStore.set('muDead', this.checked); renderMatchups(); });
@@ -2036,10 +2100,10 @@
 		if (why === null) { el('bk-status').textContent = 'Not reset.'; return; }
 		addReset(resetEntry(m.current, name, 'reset', f, why));
 		snapshot('Before reset');
-		RnbStore.set('run', {}); RnbStore.set('events', []); RnbStore.set('fainted', {});
+		RnbStore.set('run', {}); RnbStore.set('events', []); RnbStore.set('fainted', {}); RnbStore.set('scriptTicks', {}); RnbStore.set('prepTicks', {});
 		updateCounts(); renderNotes(); el('bk-status').textContent = 'This attempt was reset. A restore point was kept.';
 	});
-	RnbStore.on(function (name) { if (name === 'events') updateCounts(); });
+	RnbStore.on(function (name) { if (name === 'events') updateCounts(); if (name === 'partyState' || name === 'run') renderPrep(); });
 
 	$(function () {
 		if (!buildShell()) return;
@@ -2236,6 +2300,16 @@
 		var imp = document.querySelector('.poke-import'); wrap(imp && imp.parentNode, 'import', 'Import / Export');
 		wrap(document.querySelector('.panel.range-compare'), 'range', 'Range Compare');
 		wrap(document.querySelector('body > .credits'), 'credits', 'Settings and credits');
+		// trainer notes in the middle column, under the field, always at hand (open by default)
+		var nb = document.getElementById('trainer-notes-box'), impF = document.querySelector('details[data-tidy-fold="import"]'), fiEl = document.getElementById('fieldInfo');
+		if (nb && (impF || fiEl)) {
+			nb.classList.add('mid-notes');
+			if (impF) impF.parentNode.insertBefore(nb, impF); else fiEl.parentNode.insertBefore(nb, fiEl.nextSibling);
+			var sb = document.getElementById('trainer-script-box'); if (sb) nb.parentNode.insertBefore(sb, nb.nextSibling);
+			var pb = document.getElementById('prep-box'); if (pb) nb.parentNode.insertBefore(pb, nb);
+			nb.open = store.notes !== false;
+			nb.addEventListener('toggle', function () { var t = RnbStore.global('tidy', {}); t.notes = nb.open; RnbStore.setGlobal('tidy', t); });
+		}
 		// inside the calculator wrapper it lines up with the panels and scales with them
 		var cf = document.querySelector('details[data-tidy-fold="credits"]'), wr = document.querySelector('body > .wrapper');
 		if (cf && wr) wr.appendChild(cf);
@@ -2248,5 +2322,5 @@
 		if (wr) wr.style.zoom = z === 1 ? '' : String(Math.floor(z * 1000) / 1000);
 	}
 	$(function () { setTimeout(function () { tidyCalc(); fitCalc(); }, 0); $(window).on('resize', fitCalc); });
-	window.rnbHub = {noteCheck: noteMoveCheck, sackPick: sackPick, sameFamily: sameFamily, planDiff: planDiff, fightView: fightView, snapshot: snapshot, verdict: verdict, answerFor: answerFor, isDead: isDead, nick: nickFor, trainerWon: trainerWon, summary: summary, showTab: showTab, fightTrainer: fightTrainer, markDead: markDead, unmarkDead: unmarkDead, render: renderCurrent, syncFromSave: syncFromSave};
+	window.rnbHub = {renderPrep: function () { renderPrep(); }, noteCheck: noteMoveCheck, sackPick: sackPick, sameFamily: sameFamily, planDiff: planDiff, fightView: fightView, snapshot: snapshot, verdict: verdict, answerFor: answerFor, isDead: isDead, nick: nickFor, trainerWon: trainerWon, summary: summary, showTab: showTab, fightTrainer: fightTrainer, markDead: markDead, unmarkDead: unmarkDead, render: renderCurrent, syncFromSave: syncFromSave};
 })();
