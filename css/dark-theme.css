@@ -442,3 +442,6 @@ a, .links-lighten { color: #bb86fc; }
 .l-side-button .s-arrow, .r-side-button .s-arrow { border-color: #bb86fc; }
 .si-ai, .si-ai b { color: #d8d8de; }
 .si-label, .si-muted, .si-now { color: #a8a8b0; }
+/* eight tabs fit on one line */
+.hub-tab { padding: 10px 12px; font-size: 14.5px; white-space: nowrap; }
+@media (max-width: 1320px) { .hub-tab { padding: 8px 9px; font-size: 13.5px; } .hub-title { font-size: 20px; margin-right: 10px; } }

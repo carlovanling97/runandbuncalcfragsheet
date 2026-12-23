@@ -879,11 +879,25 @@ body.dock-on #rnb-toast { bottom: 190px; }
 .tidy-more-btn { display: block; margin: 8px auto 4px; font: inherit; font-size: 12px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--hub-border); background: var(--hub-card); color: var(--hub-text, inherit); cursor: pointer; }
 .tidy-fold { margin: 8px 0; clear: both; display: block; }
 body[data-tidy] .move-result-group { margin: 0; }
-.tidy-fold > summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--hub-muted); padding: 6px 2px; }
-.tidy-fold[open] > summary { color: inherit; }
+/* a folded section is a header bar the width of the panel above it, closed or open */
+.tidy-fold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; box-sizing: border-box; margin: 0 2px; padding: 7px 12px;
+	font-weight: 600; font-size: 13px; color: var(--hub-muted); background: var(--hub-card); border: 1px solid var(--hub-border); border-radius: 8px; }
+.tidy-fold > summary::-webkit-details-marker { display: none; }
+.tidy-fold > summary::before { content: ''; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; flex-shrink: 0; }
+.tidy-fold[open] > summary::before { transform: rotate(45deg); }
+.tidy-fold > summary:hover, .tidy-fold[open] > summary { color: inherit; }
+.tidy-fold[open] > summary { margin-bottom: 4px; }
+/* the bar already names the section */
+.tidy-fold fieldset > legend:first-child { display: none; }
+.tidy-fold[data-tidy-fold="import"] { margin-left: 0; margin-right: 0; }
+/* Team/Box title and search share the legend without running past the panel */
+#team-box-legend { min-width: 0; }
+#search-inline { margin-left: auto; flex: 0 1 15em; min-width: 6em; }
+#search-inline #search { min-width: 0; width: 100%; box-sizing: border-box; }
 details.tidy-fold[data-tidy-fold="range"], details.tidy-fold[data-tidy-fold="credits"] { width: 100%; }
 .result-move-header span { font-weight: 700; }
-details.tidy-fold[data-tidy-fold="credits"] { max-width: 1285px; margin: 8px auto 24px; padding: 0 1em; box-sizing: border-box; }
+details.tidy-fold[data-tidy-fold="credits"] { margin: 8px 0 24px; }
+details.tidy-fold[data-tidy-fold="credits"] .credits { padding: 12px 20px; }
 body[data-tidy] .main-result-group { padding-top: 8px; }
 .run-min > details.side-fold { margin: 0; padding: 0; }
 .run-min > details.side-fold > summary { padding: 12px 16px; margin: 0; }
@@ -900,3 +914,28 @@ img.poke-anim { position: absolute; right: 14px; top: 92px; max-height: 104px; m
 #p2 img.poke-anim:hover, #p2 img.poke-anim:focus-visible { border-color: #1abc9c; outline: none; }
 #p2 img.poke-anim.fainted { filter: grayscale(1); opacity: .45; }
 .hub-title { display: none; }
+
+/* areas with several maps and one encounter (Granite Cave 1F, B1F, B2F, Steven's Room) */
+.enc-floor { text-align: left; font-size: 12px; font-weight: 600; color: var(--hub-muted); border-left: 1px dashed var(--hub-line); height: 22px; }
+.enc-floor.enc-gfirst { border-left: 2px solid var(--hub-border); }
+.enc tbody td.enc-lv:not(.enc-gfirst) { border-left: 1px dashed var(--hub-line); }
+.enc tbody td.enc-e.enc-gfirst { border-left: 2px solid var(--hub-border); }
+.enc tbody td.enc-e:not(.enc-gfirst) { border-left: 1px dashed var(--hub-line); }
+.enc thead tr:nth-child(3) th { top: 62px; }
+.method-head b { font-weight: 600; }
+
+/* reset history */
+.reset-table input.reset-why { font: inherit; font-size: 12px; padding: 2px 5px; width: 100%; min-width: 180px; border: 1px solid transparent; background: transparent; color: var(--hub-text); }
+.reset-table input.reset-why:hover, .reset-table input.reset-why:focus { border-color: var(--hub-border); background: var(--hub-card); }
+.reset-table td { vertical-align: middle; }
+
+/* Pokédex tab */
+#hub-dex { padding-top: 12px; }
+#dex-frame { display: block; width: 100%; height: calc(100vh - 120px); min-height: 480px; border: 1px solid var(--hub-border); border-radius: 8px; background: #fff; }
+.dex-credit { margin-top: 6px; }
+.enc-dex { font-size: 11px; font-weight: 600; margin-left: 4px; color: var(--hub-accent); text-decoration: none; }
+.enc-floor .enc-dex { margin: 0; font-size: inherit; color: inherit; }
+.enc-dex:hover, .enc-floor .enc-dex:hover { text-decoration: underline; }
+.enc-name { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.enc-name:hover span { text-decoration: underline; }
+.enc-name .spr { margin-right: 0 !important; }

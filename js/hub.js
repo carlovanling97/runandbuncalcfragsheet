@@ -12,9 +12,9 @@
 
 	// trimmed copies (build step tools/trim_sprites.py): every Pokémon at the same visible size
 	var SPRITE = './sprites-t/';
-	var TABS = [['calc', 'Calculator'], ['run', 'Run'], ['enc', 'Encounters'], ['frags', 'Frags'], ['trainers', 'Trainers'], ['matchups', 'Matchups'], ['notes', 'Notes & data']];
+	var TABS = [['calc', 'Calculator'], ['run', 'Run'], ['enc', 'Encounters'], ['frags', 'Frags'], ['trainers', 'Trainers'], ['matchups', 'Matchups'], ['dex', 'Pokédex'], ['notes', 'Notes & data']];
 	var STATUSES = [['caught', 'Caught'], ['dead', 'Dead'], ['failed', 'Failed'], ['skipped', 'Skipped']];
-	var METHODS = [['grass', 'Grass / cave'], ['surf', 'Surf'], ['oldrod', 'Old Rod'], ['goodrod', 'Good Rod'], ['superrod', 'Super Rod'], ['rocksmash', 'Rock Smash'], ['other', 'Gift / static']];
+	var METHODS = [['grass', 'Grass / cave'], ['surf', 'Surf'], ['superrod', 'Super Rod'], ['rocksmash', 'Rock Smash'], ['other', 'Gift / static']];
 	var RIVAL_FOR = {turtwig: 'Blaziken', chimchar: 'Swampert', piplup: 'Sceptile'};
 	var TYPE_COLORS = {Normal: '#9a9a7a', Fire: '#e8803a', Water: '#5c8fe6', Electric: '#e8c62e', Grass: '#6cb84a', Ice: '#79cfcf', Fighting: '#b8382e',
 		Poison: '#9a4a9a', Ground: '#d6b864', Flying: '#9a8ae6', Psychic: '#ef5a85', Bug: '#a3b52a', Rock: '#b59e3c', Ghost: '#6d5a96',
@@ -83,7 +83,8 @@
 
 	// ---------- areas: progress order + ROM encounter tables ----------
 	var AREAS = (function () {
-		var list = P.areas.map(function (a) { return {name: a.name, split: a.split, mons: a.mons}; });
+		// Steven's Room is a floor of Granite Cave in Run & Bun: one encounter for the whole cave
+		var list = P.areas.filter(function (a) { return a.name !== "Steven's Room"; }).map(function (a) { return {name: a.name, split: a.split, mons: a.mons}; });
 		Object.keys(ROM.insertAfter || {}).forEach(function (extra) {
 			if (!ROM.areas[extra]) return;
 			var after = ROM.insertAfter[extra];
@@ -95,7 +96,12 @@
 		list.forEach(function (a) {
 			var r = ROM.areas[a.romName || a.name];
 			a.methods = {};
-			if (r) Object.keys(r).forEach(function (m) { a.methods[m] = r[m].map(function (x) { return {sp: x[0], rate: x[1], min: x[2], max: x[3]}; }); });
+			// Run & Bun only has the Super Rod; the ROM still holds unused Old and Good Rod tables.
+			var slots = function (r) { var out = {}; Object.keys(r).forEach(function (m) { if (m === 'oldrod' || m === 'goodrod') return; out[m] = r[m].map(function (x) { return {sp: x[0], rate: x[1], min: x[2], max: x[3]}; }); }); return out; };
+			if (r) a.methods = slots(r);
+			// several maps, one encounter: Granite Cave 1F, B1F, B2F and Steven's Room each keep their own table
+			var fl = ROM.floors && ROM.floors[a.romName || a.name];
+			if (fl) a.floors = fl.map(function (f) { return {name: f.name, methods: slots(f.methods)}; });
 			else a.methods.other = a.mons.map(function (m) { return {sp: speciesName(m), rate: 0}; });
 			var seen = {};
 			a.species = [];
@@ -117,6 +123,9 @@
 		var s = RnbStore.get('run', {});
 		s.areas = s.areas || {}; s.beaten = s.beaten || {}; s.open = s.open || {}; s.trainers = s.trainers || {};
 		s.e4pick = s.e4pick || {}; s.ngplus = s.ngplus || [];
+		// older runs logged Steven's Room on its own: it now counts as the Granite Cave encounter
+		var sr = s.areas["Steven's Room"];
+		if (sr) { if (!(s.areas['Granite Cave'] && s.areas['Granite Cave'].status) && sr.status) s.areas['Granite Cave'] = sr; delete s.areas["Steven's Room"]; }
 		return s;
 	}
 	function saveRun(s) { RnbStore.set('run', s); }
@@ -366,7 +375,7 @@
 		if (tab !== 'calc') window.scrollTo(0, 0);
 	}
 	function renderCurrent() {
-		({run: renderRun, enc: renderEnc, frags: renderFrags, trainers: renderTrainers, matchups: renderMatchups, notes: renderNotes}[current] || function () {})();
+		({run: renderRun, enc: renderEnc, frags: renderFrags, trainers: renderTrainers, matchups: renderMatchups, dex: renderDex, notes: renderNotes}[current] || function () {})();
 	}
 	function teamStrip(tid, opts) {
 		var t = P.trainers[tid];
@@ -651,6 +660,7 @@
 				'<small>Caught in ' + esc(a.name) + '</small></div></li>';
 		}).join('') + '</ul>' : '<p class="hub-muted">Nobody yet.</p>');
 
+		html += fold('resets', 'Reset history', String(shownResets().length), resetsHtml(true));
 		// tools: catch chance, run settings
 		html += catchCard(s).replace('class="side-fold"', 'class="side-fold run-fold"');
 		var autoRival = rivalVariant(Object.assign({}, s, {rival: ''}));
@@ -720,7 +730,7 @@
 		return '<span class="e4-state ' + (ok ? 'ok' : 'warn') + '">' + (ok ? '2 singles + 2 doubles' : (d.length - doubles) + ' singles, ' + doubles + ' doubles: the league needs 2 + 2') + '</span>';
 	}
 	// fishing, surfing and Rock Smash need the rod or move first (ticked in Run settings)
-	var NEEDS = {surf: 'Surf', oldrod: 'Old Rod', goodrod: 'Good Rod', superrod: 'Super Rod', rocksmash: 'Rock Smash'};
+	var NEEDS = {surf: 'Surf', superrod: 'Super Rod', rocksmash: 'Rock Smash'};
 	function canUse(s, method) { return !NEEDS[method] || !!(s.tools || {})[method]; }
 	// "Teddiursa → Ursaring" when the catch has evolved (from the calculator's box)
 	function evolvedTo(mon) {
@@ -737,6 +747,7 @@
 		var oname = now ? now.species : speciesName(om);
 		return '<span class="hub-warn" title="Same nickname as your ' + esc(oname) + ' from ' + esc(other) + '">same nickname as your ' + esc(oname) + '</span>';
 	}
+	function tablesOf(a) { return a.floors || [{name: '', methods: a.methods}]; }
 	function areaRow(a, s, fam) {
 		var e = s.areas[a.name] || {};
 		var st = e.status || '';
@@ -755,13 +766,13 @@
 		if (open) {
 			var famHere = caughtFamilies(s, a.name);
 			h += '<div class="area-panel">';
-			METHODS.forEach(function (m) {
-				var list = a.methods[m[0]];
+			tablesOf(a).forEach(function (tb) { METHODS.forEach(function (m) {
+				var list = tb.methods[m[0]];
 				if (!list || !list.length) return;
 				var lv = list[0].min ? (Math.min.apply(null, list.map(function (x) { return x.min; })) + '-' + Math.max.apply(null, list.map(function (x) { return x.max; }))) : '';
 				var fresh = list.reduce(function (t, x) { return t + (famHere[famKey(x.sp)] ? 0 : (x.rate || 0)); }, 0), total = list.reduce(function (t, x) { return t + (x.rate || 0); }, 0);
 				var locked = !canUse(s, m[0]);
-				h += '<div class="method' + (locked ? ' locked' : '') + '"><div class="method-head">' + m[1] + (lv ? ' <span class="hub-muted">Lv ' + lv + '</span>' : '') +
+				h += '<div class="method' + (locked ? ' locked' : '') + '"><div class="method-head">' + (tb.name ? '<b>' + esc(tb.name) + '</b> · ' : '') + m[1] + (lv ? ' <span class="hub-muted">Lv ' + lv + '</span>' : '') +
 					(locked ? ' <span class="hub-muted">needs ' + NEEDS[m[0]] + ' (tick it in Run settings when you have it)</span>' : '') +
 					(total ? ' <span class="fresh' + (fresh < total ? ' some' : '') + '" title="Chance that the first encounter here is not a dupe. With the dupes clause you keep going until you meet a new line, so each new species gets the odds after the arrow.">' + Math.round(fresh / total * 100) + '% new</span>' : '') + '</div><div class="chips">' + list.map(function (x) {
 					var taken = famHere[famKey(x.sp)];
@@ -770,7 +781,7 @@
 						esc(x.sp + (x.min ? ' Lv ' + x.min + (x.max !== x.min ? '-' + x.max : '') : '') + (taken ? ' · dupe (' + taken + ')' : '')) + '">' + sprite(x.sp, 'sm') +
 						'<span class="chip-name">' + esc(x.sp) + '</span>' + (x.rate ? '<span class="chip-rate">' + (taken ? 'dupe' : fresh < total && fresh && !e.status ? x.rate + '% → <b>' + Math.round(x.rate / fresh * 100) + '%</b>' : x.rate + '%') + '</span>' : '') + '</button>';
 				}).join('') + '</div></div>';
-			});
+			}); });
 			h += '<div class="area-extra"><label>Nickname <input type="text" class="run-nick" maxlength="12" value="' + esc(e.nick || '') + '"></label>' +
 				(e.mon ? '<button type="button" class="hub-link danger" data-clear-area>Clear</button>' : '') + '</div></div>';
 		}
@@ -805,17 +816,30 @@
 			'<label class="hub-check"><input type="checkbox" id="enc-locked"' + (encFilter.showLocked ? ' checked' : '') + '> Show Surf and rods you lack</label>' +
 			'<span class="hub-muted">' + areas.length + ' areas</span></div>';
 		if (!areas.length) { view.innerHTML = html + '<div class="hub-empty"><h3>No areas here</h3><p>Pick another split or show all areas.</p></div>'; return; }
-		var methods = METHODS.filter(function (m) { return areas.some(function (a) { return a.methods[m[0]] && a.methods[m[0]].length; }); });
-		html += '<div class="enc-wrap"><table class="enc"><thead><tr><th class="enc-m" rowspan="2"></th>';
+		// one column group per table: an area with floors gets a group per floor under one header and one status
+		var cols = [];
+		areas.forEach(function (a) { tablesOf(a).forEach(function (tb, k) { cols.push({a: a, tb: tb, first: k === 0}); }); });
+		var hasFloors = areas.some(function (a) { return a.floors; });
+		var methods = METHODS.filter(function (m) { return cols.some(function (c) { return c.tb.methods[m[0]] && c.tb.methods[m[0]].length; }); });
+		html += '<div class="enc-wrap"><table class="enc"><thead><tr><th class="enc-m" rowspan="' + (hasFloors ? 3 : 2) + '"></th>';
 		areas.forEach(function (a) {
 			var e = s.areas[a.name] || {}, st = e.status || '';
-			html += '<th colspan="3" class="enc-area st-' + (st || 'none') + '"><span class="enc-split">' + (a.split + 1) + ' · ' + esc(splitShort(a.split)) + '</span>' + esc(a.name) + '</th>';
+			var dl = dexLoc(a.romName || a.name);
+			html += '<th colspan="' + tablesOf(a).length * 3 + '" class="enc-area st-' + (st || 'none') + '"><span class="enc-split">' + (a.split + 1) + ' · ' + esc(splitShort(a.split)) + '</span>' + esc(a.name) +
+				(dl ? ' <a href="#" class="enc-dex" data-dex="' + esc(dl) + '" title="Open ' + esc(a.name) + ' in the Pokédex">Dex</a>' : '') + '</th>';
 		});
 		html += '</tr><tr>';
+		if (hasFloors) {
+			cols.forEach(function (c) {
+				var fd = c.tb.name ? dexLoc(c.a.romName || c.a.name, c.tb.name) : '';
+				html += '<th colspan="3" class="enc-floor' + (c.first ? ' enc-gfirst' : '') + '">' + (fd ? '<a href="#" class="enc-dex" data-dex="' + esc(fd) + '" title="Open in the Pokédex">' + esc(c.tb.name) + '</a>' : esc(c.tb.name)) + '</th>';
+			});
+			html += '</tr><tr>';
+		}
 		areas.forEach(function (a) {
 			var e = s.areas[a.name] || {}, st = e.status || '';
 			var txt = st === 'caught' ? 'Caught' + (e.nick ? ': ' + e.nick : '') : st === 'dead' ? 'Dead' + (e.nick ? ': ' + e.nick : '') : st === 'failed' ? 'Failed' : st === 'skipped' ? 'Skipped' : 'No encounter yet';
-			html += '<th colspan="3" class="enc-state st-' + (st || 'none') + '"><select class="enc-st" data-enc-status="' + esc(a.name) + '" aria-label="Status of ' + esc(a.name) + '" title="' + esc(txt) + '">' +
+			html += '<th colspan="' + tablesOf(a).length * 3 + '" class="enc-state st-' + (st || 'none') + '"><select class="enc-st" data-enc-status="' + esc(a.name) + '" aria-label="Status of ' + esc(a.name) + '" title="' + esc(txt) + '">' +
 				[['', 'No encounter yet'], ['caught', 'Caught' + (st === 'caught' && e.nick ? ': ' + e.nick : '')], ['dead', 'Dead' + (st === 'dead' && e.nick ? ': ' + e.nick : '')], ['failed', 'Failed'], ['skipped', 'Skipped']].map(function (o) {
 					return '<option value="' + o[0] + '"' + (st === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
 				}).join('') + '</select></th>';
@@ -823,32 +847,32 @@
 		html += '</tr></thead><tbody>';
 		// a done area folds to its catch; a method you cannot use yet folds to one line
 		var done = function (a) { var e = s.areas[a.name]; return encFilter.foldDone && e && e.status; };
-		var listOf = function (a, m) {
-			var list = a.methods[m] || [];
+		var listOf = function (c, m) {
+			var a = c.a, list = c.tb.methods[m] || [];
 			if (!done(a)) return list;
 			var e = s.areas[a.name];
 			return list.filter(function (x) { return e.mon && toId(speciesName(e.mon)) === toId(x.sp); });
 		};
 		methods.forEach(function (m) {
 			if (!canUse(s, m[0]) && !encFilter.showLocked) {
-				var n = areas.reduce(function (t, a) { return t + (a.methods[m[0]] || []).length; }, 0);
-				html += '<tr class="enc-first locked enc-fold"><th class="enc-m">' + m[1] + '</th><td colspan="' + areas.length * 3 + '" class="enc-foldcell"><button type="button" class="hub-link" data-enc-unlock>needs ' + esc(NEEDS[m[0]] || m[1]) + ' · ' + n + ' Pokémon</button></td></tr>';
+				var n = cols.reduce(function (t, c) { return t + (c.tb.methods[m[0]] || []).length; }, 0);
+				html += '<tr class="enc-first locked enc-fold"><th class="enc-m">' + m[1] + '</th><td colspan="' + cols.length * 3 + '" class="enc-foldcell"><button type="button" class="hub-link" data-enc-unlock>needs ' + esc(NEEDS[m[0]] || m[1]) + ' · ' + n + ' Pokémon</button></td></tr>';
 				return;
 			}
-			var rows = Math.max.apply(null, areas.map(function (a) { return listOf(a, m[0]).length; }));
+			var rows = Math.max.apply(null, cols.map(function (c) { return listOf(c, m[0]).length; }));
 			if (!rows) return;
 			for (var i = 0; i < rows; i++) {
 				html += '<tr class="' + (i === 0 ? 'enc-first' : '') + (canUse(s, m[0]) ? '' : ' locked') + '">' + (i === 0 ? '<th class="enc-m" rowspan="' + rows + '">' + m[1] + '</th>' : '');
-				areas.forEach(function (a) {
-					var list = a.methods[m[0]] || [], x = listOf(a, m[0])[i], e = s.areas[a.name] || {};
-					if (!x) { html += '<td class="enc-e" colspan="3"></td>'; return; }
+				cols.forEach(function (c) {
+					var a = c.a, list = c.tb.methods[m[0]] || [], x = listOf(c, m[0])[i], e = s.areas[a.name] || {}, gf = c.first ? ' enc-gfirst' : '';
+					if (!x) { html += '<td class="enc-e' + gf + '" colspan="3"></td>'; return; }
 					var fam = caughtFamilies(s, a.name), taken = fam[famKey(x.sp)];
 					var fr = e.status ? 0 : list.reduce(function (t, y) { return t + (fam[famKey(y.sp)] ? 0 : (y.rate || 0)); }, 0), tot = list.reduce(function (t, y) { return t + (y.rate || 0); }, 0);
 					var chosen = e.mon && toId(speciesName(e.mon)) === toId(x.sp);
 					var lv = x.min ? x.min + (x.max && x.max !== x.min ? '-' + x.max : '') : '';
 					var capNow = currentCap(s), over = x.min && x.min > capNow, part = !over && x.max && x.max > capNow;
-				html += '<td class="enc-lv' + (over ? ' over' : part ? ' part' : '') + '"' + (over ? ' title="Above the level cap (' + capNow + ')"' : part ? ' title="Partly above the level cap (' + capNow + ')"' : '') + '>' + lv + '</td><td class="enc-sp' + (taken ? ' dupe' : '') + (chosen ? ' chosen' : '') + '" title="' + esc(x.sp + (taken ? ' · dupe: same evolution line as ' + (taken === 'NG+' ? 'a Pokémon of your earlier run (NG+)' : 'your catch in ' + taken) : '')) + '">' +
-						sprite(x.sp, 'xs') + '<span>' + esc(x.sp) + '</span>' + (x.rate && taken && !e.status ? '<small title="' + x.rate + '% before dupes: the dupes clause skips it">skip</small>' : x.rate ? '<small' + (!taken && fr && fr < tot ? ' title="' + x.rate + '% before dupes, ' + Math.round(x.rate / fr * 100) + '% with the dupes clause"' : '') + '>' + (!taken && fr && fr < tot ? '<b>' + Math.round(x.rate / fr * 100) + '%</b>' : x.rate + '%') + '</small>' : '') + '</td>' +
+				html += '<td class="enc-lv' + gf + (over ? ' over' : part ? ' part' : '') + '"' + (over ? ' title="Above the level cap (' + capNow + ')"' : part ? ' title="Partly above the level cap (' + capNow + ')"' : '') + '>' + lv + '</td><td class="enc-sp' + (taken ? ' dupe' : '') + (chosen ? ' chosen' : '') + '" title="' + esc(x.sp + (taken ? ' · dupe: same evolution line as ' + (taken === 'NG+' ? 'a Pokémon of your earlier run (NG+)' : 'your catch in ' + taken) : '')) + '">' +
+						'<span class="enc-name" data-dex="' + esc(dexMon(x.sp)) + '" title="Open ' + esc(x.sp) + ' in the Pokédex">' + sprite(x.sp, 'xs') + '<span>' + esc(x.sp) + '</span></span>' + (x.rate && taken && !e.status ? '<small title="' + x.rate + '% before dupes: the dupes clause skips it">skip</small>' : x.rate ? '<small' + (!taken && fr && fr < tot ? ' title="' + x.rate + '% before dupes, ' + Math.round(x.rate / fr * 100) + '% with the dupes clause"' : '') + '>' + (!taken && fr && fr < tot ? '<b>' + Math.round(x.rate / fr * 100) + '%</b>' : x.rate + '%') + '</small>' : '') + '</td>' +
 						'<td class="enc-ck"><input type="checkbox" data-enc-area="' + esc(a.name) + '" data-enc-sp="' + esc(x.sp) + '"' + (chosen ? ' checked' : '') + ' aria-label="Caught ' + esc(x.sp) + '"></td>';
 				});
 				html += '</tr>';
@@ -1536,6 +1560,98 @@
 		view.innerHTML = html;
 	}
 
+	// ---------- Pokédex: May8th1995/RBDex (AGPL-3.0) in dex/, with hash routes ----------
+	// Location ids of the dex; an area with floors has one per floor (granitecave1f ... granitecavestevensroom).
+	var DEX_LOCS = 'littleroottown route101 oldaletown route103 route102 petalburgcity route104 dewfordtown route107 route106 granitecave1f granitecaveb1f granitecaveb2f granitecavestevensroom route109 slateportcity route110 petalburgwoods rustborocity route115 route116 rusturftunnel verdanturftown route117 route111 route118 alteringcave miragetower1f miragetower2f miragetower3f miragetower4f route113 fallarbortown desertunderpass route114 meteorfalls1f1 meteorfalls1f2 meteorfallsb1f1 meteorfallsb1f2 route112 fierypath mtchimney jaggedpass route134 newmauvilleinside newmauvilleoutside route105 route108 abandonedshipb1f route119 route120 scorchedslab route121 safarizonesouth safarizonesouthwest safarizonenorth safarizonenorthwest lilycovecity route122 route123 mtpyre1f2f mtpyre3f4f mtpyre5f6f mtpyreexterior mtpyresummit magmahideoutroom1 magmahideoutroom24 magmahideoutroom5 magmahideoutroom67 route124 mossdeepcity route125 shoalcaveentranceinner shoalcaveotherrooms shoalcaveiceroom route127 route126 sootopoliscity route128 route129 evergrandecity seafloorcavernentrance seafloorcavernroom15 seafloorcavernroom67 seafloorcavernroom8 caveoforiginentrance1f route130 route131 pacifidlogtown route132 route133 skypillar1f3f skypillar5f victoryroad1f victoryroadb1f victoryroadb2f route126underwater route124underwater'.split(' ');
+	function dexLoc(area, floor) {
+		var base = toId(String(area).replace(/^Team /, '').replace(/ Underwater$/, '')), under = /Underwater$/.test(area) ? 'underwater' : '';
+		var c = DEX_LOCS.filter(function (id) { return id.indexOf(base) === 0 && (!under || /underwater$/.test(id)); });
+		if (floor) { var f = c.filter(function (id) { return id.indexOf(base + toId(floor)) === 0; }); if (f.length) return 'locations/' + f[0]; }
+		return c.length ? 'locations/' + c[0] : '';
+	}
+	function dexMon(sp) { return 'pokemon/' + toId(speciesName(sp)); }
+	var dexPath = '';
+	function renderDex() {
+		var view = el('hub-dex'), fr = el('dex-frame');
+		if (!fr) {
+			view.innerHTML = '<iframe id="dex-frame" title="Run &amp; Bun Pokédex" src="dex/index.html' + (dexPath ? '#' + esc(dexPath) : '') + '"></iframe>' +
+				'<p class="hub-muted small dex-credit">Pokédex: <a href="https://github.com/May8th1995/RBDex" target="_blank" rel="noopener">May8th1995/RBDex</a> (AGPL-3.0), a Pokémon Showdown dex fork.</p>';
+		} else if (dexPath) {
+			try { if (fr.contentWindow.location.hash.slice(1) !== dexPath) fr.contentWindow.location.hash = dexPath; } catch (e) { fr.src = 'dex/index.html#' + dexPath; }
+		}
+		dexPath = '';
+	}
+	function openDex(path) { dexPath = path || ''; if (current === 'dex') renderDex(); else showTab('dex'); }
+	$(document).on('click', '[data-dex]', function (e) { var p = this.getAttribute('data-dex'); if (!p) return; e.preventDefault(); e.stopPropagation(); openDex(p); });
+	// calculator: a Pokédex link beside Smogon analysis, for the Pokémon on that side
+	$(function () {
+		$('.poke-info .analysis').each(function () {
+			if (this.parentNode.querySelector('.rnb-dex-link')) return;
+			var a = document.createElement('a'); a.href = '#'; a.className = 'rnb-dex-link links-lighten'; a.textContent = 'Pokédex';
+			this.parentNode.insertBefore(document.createTextNode(' · '), this.nextSibling); this.parentNode.insertBefore(a, this.nextSibling.nextSibling);
+		});
+		$(document).on('click', '.rnb-dex-link', function (e) {
+			e.preventDefault();
+			var h = $(this).closest('.poke-info').find('.analysis').attr('href') || '', sp = h.replace(/\/$/, '').split('/').pop();
+			openDex(sp ? 'pokemon/' + toId(sp) : '');
+		});
+	});
+
+	// ---------- reset history: every run that ended, with why ----------
+	function runFacts(run, ev) {
+		run = run || {}; ev = ev || [];
+		var furthest = -1, deaths = ev.filter(function (e) { return e.type === 'death'; });
+		P.bosses.forEach(function (b, i) { if (run.beaten && run.beaten[b.key]) furthest = i; });
+		var last = deaths.reduce(function (m, e) { return !m || (e.t || '') > (m.t || '') ? e : m; }, null);
+		var t = ev.reduce(function (m, e) { return (e.t || '') > m ? e.t : m; }, '');
+		return {beaten: Object.keys(run.beaten || {}).length, furthest: furthest, frags: ev.filter(function (e) { return e.type === 'ko'; }).length, deaths: deaths.length, lastT: t,
+			last: last ? {mon: last.mine && last.mine.species || '', foe: last.foe && last.foe.species || '', trainer: last.foe && last.foe.trainer || '', cause: last.cause || ''} : null};
+	}
+	function rawOf(id, k, f) { try { var v = localStorage.getItem('rnb:' + id + ':' + k); return v === null ? f : JSON.parse(v); } catch (e) { return f; } }
+	function resetSuggestion(f) {
+		if (f.last) return 'Lost ' + f.last.mon + (f.last.foe ? ' to ' + f.last.foe : '') + (f.last.trainer ? ' (' + tname(f.last.trainer) + ')' : '');
+		return f.furthest === -1 ? '' : 'Stopped after ' + splitShort(f.furthest);
+	}
+	function resetEntry(profile, name, how, f, reason, t) {
+		return {id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: t || new Date().toISOString(), profile: profile, name: name, how: how,
+			furthest: f.furthest, beaten: f.beaten, frags: f.frags, deaths: f.deaths, last: f.last, reason: reason || ''};
+	}
+	// asks why the run ends; null means the person cancelled
+	function askResetReason(f, what) {
+		return prompt('Why does ' + what + ' end? Saved in the reset history.', resetSuggestion(f));
+	}
+	function addReset(entry) { var l = RnbStore.global('resets', []); l.push(entry); RnbStore.setGlobal('resets', l); }
+	// Runs that ended before this history existed: earlier attempts and "Before reset" restore points.
+	function backfillResets() {
+		var list = RnbStore.global('resets', []), m = RnbStore.profiles(), changed = false;
+		var curIdx = m.list.map(function (p) { return p.id; }).indexOf(m.current);
+		m.list.forEach(function (p, i) {
+			if (i >= curIdx || list.some(function (r) { return r.profile === p.id && r.how !== 'reset'; })) return;
+			var f = runFacts(rawOf(p.id, 'run', {}), rawOf(p.id, 'events', []));
+			list.push(resetEntry(p.id, p.name, 'ended', f, '', f.lastT || p.created)); changed = true;
+		});
+		RnbStore.global('snapshots', []).forEach(function (sn) {
+			if (sn.reason !== 'Before reset' || list.some(function (r) { return r.profile === sn.profile && r.how === 'reset' && Math.abs(new Date(r.t) - new Date(sn.t)) < 300000; })) return;
+			list.push(resetEntry(sn.profile, sn.name, 'reset', runFacts(sn.data.run, sn.data.events), '', sn.t)); changed = true;
+		});
+		if (changed) { list.sort(function (a, b) { return a.t < b.t ? -1 : 1; }); RnbStore.setGlobal('resets', list); }
+		return list;
+	}
+	function shownResets() { return backfillResets().filter(function (r) { return !r.hidden; }); }
+	function resetsHtml(compact) {
+		var list = shownResets().slice().reverse();
+		if (!list.length) return '<p class="hub-muted">No resets yet.</p>';
+		return '<table class="hub-table reset-table"><thead><tr><th>Date</th>' + (compact ? '' : '<th>Attempt</th>') + '<th>Got to</th><th>Deaths</th>' + (compact ? '' : '<th>Frags</th><th>Last death</th>') + '<th>Why it reset</th>' + (compact ? '' : '<th></th>') + '</tr></thead><tbody>' +
+			list.map(function (r) {
+				var got = r.furthest === -1 || r.furthest === undefined ? 'start' : 'after ' + splitShort(r.furthest);
+				var ld = r.last ? esc(r.last.mon) + (r.last.foe ? ' to ' + esc(r.last.foe) : '') + (r.last.trainer ? ' <span class="hub-muted">' + esc(tname(r.last.trainer)) + '</span>' : '') : '<span class="hub-muted">none</span>';
+				return '<tr><td class="hub-muted">' + esc(fmtDate(r.t)) + '</td>' + (compact ? '' : '<td>' + esc(r.name || '') + (r.how === 'reset' ? ' <span class="hub-muted">reset</span>' : '') + '</td>') +
+					'<td>' + esc(got) + '</td><td>' + (r.deaths || 0) + '</td>' + (compact ? '' : '<td>' + (r.frags || 0) + '</td><td>' + ld + '</td>') +
+					'<td><input type="text" class="reset-why" data-reset="' + esc(r.id) + '" value="' + esc(r.reason || '') + '" placeholder="' + esc(resetSuggestion(r) || 'Why?') + '" aria-label="Why it reset"></td>' +
+					(compact ? '' : '<td class="ta-r"><button type="button" class="icon-btn" data-reset-del="' + esc(r.id) + '" title="Remove from history" aria-label="Remove from history">&times;</button></td>') + '</tr>';
+			}).join('') + '</tbody></table>';
+	}
+
 	// ---------- Notes & data ----------
 	function profileSummary(id) {
 		function raw(k, f) { try { var v = localStorage.getItem('rnb:' + id + ':' + k); return v === null ? f : JSON.parse(v); } catch (e) { return f; } }
@@ -1561,6 +1677,7 @@
 						'<button type="button" class="icon-btn" data-profile-del="' + esc(p.id) + '" title="Delete run" aria-label="Delete run">&times;</button>') + '</td></tr>';
 			}).join('') + '</tbody></table><div class="hub-actions"><button type="button" class="hub-btn primary" id="profile-new">New attempt</button>' +
 			'</div></div>';
+		html += '<div class="hub-card" id="reset-card"><h3>Reset history ' + count(shownResets().length) + '</h3>' + resetsHtml(false) + '</div>';
 		html += '<div class="hub-cols"><div class="hub-col-main"><div class="hub-card"><h3>General notes</h3><textarea id="notes-general" class="hub-textarea big" placeholder="Strategy, things to remember…">' + esc(general) + '</textarea></div>' +
 			'<div class="hub-card"><h3>Trainer notes ' + count(ids.length) + '</h3>';
 		html += ids.length ? ids.map(function (id) {
@@ -1871,8 +1988,25 @@
 	$(document).on('click', '[data-profile-go]', function () { RnbStore.switchTo(this.getAttribute('data-profile-go')); location.reload(); });
 	$(document).on('click', '[data-profile-del]', function () { if (confirm('Delete this attempt with its encounters, frags and notes?')) { RnbStore.remove(this.getAttribute('data-profile-del')); location.reload(); } });
 	$(document).on('click', '#profile-new', function () {
-		var name = prompt('Name of the new attempt', 'Attempt ' + (RnbStore.profiles().list.length + 1));
-		if (name) { RnbStore.create(name); location.reload(); }
+		var m = RnbStore.profiles(), cur = m.list.filter(function (p) { return p.id === m.current; })[0];
+		var name = prompt('Name of the new attempt', 'Attempt ' + (m.list.length + 1));
+		if (!name) return;
+		var f = runFacts(RnbStore.get('run', {}), RnbStore.get('events', []));
+		if (cur && (f.frags || f.deaths || f.beaten || Object.keys(RnbStore.get('run', {}).areas || {}).length)) {
+			var why = askResetReason(f, '"' + cur.name + '"');
+			addReset(resetEntry(cur.id, cur.name, 'new', f, why || ''));
+		}
+		RnbStore.create(name); location.reload();
+	});
+	$(document).on('change', '.reset-why', function () {
+		var id = this.getAttribute('data-reset'), v = this.value.trim(), l = RnbStore.global('resets', []);
+		l.forEach(function (r) { if (r.id === id) r.reason = v; }); RnbStore.setGlobal('resets', l);
+	});
+	$(document).on('click', '[data-reset-del]', function () {
+		var id = this.getAttribute('data-reset-del');
+		if (!confirm('Remove this run from the reset history?')) return;
+		// kept as hidden, so the backfill does not bring an earlier attempt back
+		var l = RnbStore.global('resets', []); l.forEach(function (r) { if (r.id === id) r.hidden = true; }); RnbStore.setGlobal('resets', l); renderNotes();
 	});
 	$(document).on('click', '#bk-export', function () { exportAll(); renderNotes(); });
 	$(document).on('change', '#bk-file', function () { if (this.files[0]) importAll(this.files[0]); });
@@ -1898,6 +2032,9 @@
 		var typed = prompt('This clears the encounters, bosses and frags of "' + name + '". A restore point is kept. Type the name of the attempt to confirm.', '');
 		if (typed === null) return;
 		if (typed.trim() !== name) { el('bk-status').textContent = 'Not reset: the name did not match.'; return; }
+		var f = runFacts(RnbStore.get('run', {}), RnbStore.get('events', [])), why = askResetReason(f, 'this run');
+		if (why === null) { el('bk-status').textContent = 'Not reset.'; return; }
+		addReset(resetEntry(m.current, name, 'reset', f, why));
 		snapshot('Before reset');
 		RnbStore.set('run', {}); RnbStore.set('events', []); RnbStore.set('fainted', {});
 		updateCounts(); renderNotes(); el('bk-status').textContent = 'This attempt was reset. A restore point was kept.';
@@ -2099,7 +2236,17 @@
 		var imp = document.querySelector('.poke-import'); wrap(imp && imp.parentNode, 'import', 'Import / Export');
 		wrap(document.querySelector('.panel.range-compare'), 'range', 'Range Compare');
 		wrap(document.querySelector('body > .credits'), 'credits', 'Settings and credits');
+		// inside the calculator wrapper it lines up with the panels and scales with them
+		var cf = document.querySelector('details[data-tidy-fold="credits"]'), wr = document.querySelector('body > .wrapper');
+		if (cf && wr) wr.appendChild(cf);
 	}
-	$(function () { setTimeout(tidyCalc, 0); });
+	// The calculator is 1285px wide with side buttons just outside it. A narrower window scales it to fit instead of cutting off Pokémon 2.
+	function fitCalc() {
+		// the original page sets min-width: 100em on html and body, which forces a scrollbar below 1333px
+		document.documentElement.style.minWidth = '0'; document.body.style.minWidth = '0';
+		var z = Math.max(0.75, Math.min(1, document.documentElement.clientWidth / 1395)), wr = document.querySelector('body > .wrapper');
+		if (wr) wr.style.zoom = z === 1 ? '' : String(Math.floor(z * 1000) / 1000);
+	}
+	$(function () { setTimeout(function () { tidyCalc(); fitCalc(); }, 0); $(window).on('resize', fitCalc); });
 	window.rnbHub = {noteCheck: noteMoveCheck, sackPick: sackPick, sameFamily: sameFamily, planDiff: planDiff, fightView: fightView, snapshot: snapshot, verdict: verdict, answerFor: answerFor, isDead: isDead, nick: nickFor, trainerWon: trainerWon, summary: summary, showTab: showTab, fightTrainer: fightTrainer, markDead: markDead, unmarkDead: unmarkDead, render: renderCurrent, syncFromSave: syncFromSave};
 })();
