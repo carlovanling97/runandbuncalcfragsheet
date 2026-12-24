@@ -976,7 +976,6 @@ details.mid-notes[open] > summary::before { transform: rotate(45deg); }
 .si-script-tools .si-grow { flex: 1; }
 
 /* before the fight: checklist above the trainer notes */
-#prep-auto { display: flex; flex-direction: column; gap: 4px; padding: 8px 2px 4px; }
 .prep-row { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 26px; }
 .prep-row.auto { padding: 3px 8px; border-radius: 6px; }
 .prep-row.auto.ok { background: var(--hub-ok-bg); }
@@ -1136,3 +1135,11 @@ details.mid-notes[open] > summary::before { transform: rotate(45deg); }
 .enc-board .enc-t td.enc-sp > * { vertical-align: middle; }
 .enc-board .enc-t tr.enc-blank td { background: #ffffff !important; }
 .enc-board .enc-col:not(.st-none) .enc-t tr.enc-blank td { background: #666666 !important; }
+
+/* Encounters uses the whole window: full width, and the board fills the height under the title */
+body[data-hub-tab="enc"] #hub-views { max-width: none; padding: 0 12px; margin-bottom: 0; }
+body[data-hub-tab="enc"] #hub-enc { padding: 10px 0 8px; }
+body[data-hub-tab="enc"] #hub-enc .hub-head { margin-bottom: 4px; }
+body[data-hub-tab="enc"] #hub-enc .hub-head h2 { font-size: 20px; margin: 0; }
+body[data-hub-tab="enc"] .enc-count { margin: 0 0 6px; }
+body[data-hub-tab="enc"] .enc-board { max-height: none; height: calc(100vh - var(--enc-top, 150px) - 10px); }

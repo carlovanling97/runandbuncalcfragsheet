@@ -14,7 +14,7 @@
 	var SPRITE = './sprites-t/';
 	var TABS = [['calc', 'Calculator'], ['run', 'Run'], ['enc', 'Encounters'], ['frags', 'Frags'], ['trainers', 'Trainers'], ['matchups', 'Matchups'], ['dex', 'Pokédex'], ['notes', 'Notes & data']];
 	var STATUSES = [['caught', 'Caught'], ['dead', 'Dead'], ['failed', 'Failed'], ['skipped', 'Skipped']];
-	var METHODS = [['grass', 'Grass / cave'], ['surf', 'Surf'], ['superrod', 'Super Rod'], ['rocksmash', 'Rock Smash'], ['other', 'Gift / static']];
+	var METHODS = [['grass', 'Grass / cave'], ['surf', 'Surf'], ['superrod', 'Fishing'], ['rocksmash', 'Rock Smash'], ['other', 'Gift / static']];
 	var RIVAL_FOR = {turtwig: 'Blaziken', chimchar: 'Swampert', piplup: 'Sceptile'};
 	var TYPE_COLORS = {Normal: '#9a9a7a', Fire: '#e8803a', Water: '#5c8fe6', Electric: '#e8c62e', Grass: '#6cb84a', Ice: '#79cfcf', Fighting: '#b8382e',
 		Poison: '#9a4a9a', Ground: '#d6b864', Flying: '#9a8ae6', Psychic: '#ef5a85', Bug: '#a3b52a', Rock: '#b59e3c', Ghost: '#6d5a96',
@@ -100,6 +100,9 @@
 			var slots = function (r) { var out = {}; Object.keys(r).forEach(function (m) { if (m === 'oldrod' || m === 'goodrod') return; out[m] = r[m].map(function (x) { return {sp: x[0], rate: x[1], min: x[2], max: x[3]}; }); }); return out; };
 			if (r) a.methods = slots(r);
 			else a.methods.other = a.mons.map(function (m) { return {sp: speciesName(m), rate: 0}; });
+			// every slot in game order (two Electrike slots stay two rows), for the sheet-style Encounters board
+			var rs = ROM.slots && ROM.slots[a.romName || a.name];
+			if (rs) a.slotMethods = slots(rs);
 			// several maps, one encounter: Granite Cave 1F, B1F, B2F and Steven's Room each keep their own table
 			var fl = ROM.floors && ROM.floors[a.romName || a.name];
 			if (fl) a.floors = fl.map(function (f) { return {name: f.name, methods: slots(f.methods)}; });
@@ -748,6 +751,14 @@
 		return '<span class="hub-warn" title="Same nickname as your ' + esc(oname) + ' from ' + esc(other) + '">same nickname as your ' + esc(oname) + '</span>';
 	}
 	function tablesOf(a) { return a.floors || [{name: '', methods: a.methods}]; }
+	// the Encounters board shows slots like the sheet: one row per slot, the same rows in every column
+	function encTablesOf(a) { return a.floors || [{name: '', methods: a.slotMethods || a.methods}]; }
+	// slots of one species added up (Run tab chips): one chip per species
+	function mergeSlots(list) {
+		var by = {}, out = [];
+		(list || []).forEach(function (x) { var k = toId(x.sp); if (!by[k]) { by[k] = {sp: x.sp, rate: 0, min: x.min, max: x.max}; out.push(by[k]); } var b = by[k]; b.rate += x.rate || 0; if (x.min < b.min) b.min = x.min; if (x.max > b.max) b.max = x.max; });
+		return out.sort(function (p, q) { return q.rate - p.rate; });
+	}
 	function areaRow(a, s, fam) {
 		var e = s.areas[a.name] || {};
 		var st = e.status || '';
@@ -767,7 +778,7 @@
 			var famHere = caughtFamilies(s, a.name);
 			h += '<div class="area-panel">';
 			tablesOf(a).forEach(function (tb) { METHODS.forEach(function (m) {
-				var list = tb.methods[m[0]];
+				var list = tb.methods[m[0]] && mergeSlots(tb.methods[m[0]]);
 				if (!list || !list.length) return;
 				var lv = list[0].min ? (Math.min.apply(null, list.map(function (x) { return x.min; })) + '-' + Math.max.apply(null, list.map(function (x) { return x.max; }))) : '';
 				var fresh = list.reduce(function (t, x) { return t + (famHere[famKey(x.sp)] ? 0 : (x.rate || 0)); }, 0), total = list.reduce(function (t, x) { return t + (x.rate || 0); }, 0);
@@ -807,7 +818,7 @@
 		// one column per area, like the tracker sheet; an area with several maps (Granite Cave) gets a column per floor under one header and one status
 		// like the sheet: every method has the same rows in every column, so a row is the same row everywhere
 		var capNow = currentCap(s), rowsOf = {};
-		areas.forEach(function (a) { tablesOf(a).forEach(function (tb) { METHODS.forEach(function (m) { var n = (tb.methods[m[0]] || []).length; if (n > (rowsOf[m[0]] || 0)) rowsOf[m[0]] = n; }); }); });
+		areas.forEach(function (a) { encTablesOf(a).forEach(function (tb) { METHODS.forEach(function (m) { var n = (tb.methods[m[0]] || []).length; if (n > (rowsOf[m[0]] || 0)) rowsOf[m[0]] = n; }); }); });
 		if (rowsOf.grass > 12) rowsOf.grass = 12; // the sheet's 12 land slots; Altering Cave runs on below
 		var methodBlock = function (a, tb, m, e, fam) {
 			var list = tb.methods[m[0]] || [], rows = Math.max(rowsOf[m[0]] || 0, list.length);
@@ -828,7 +839,7 @@
 		var hasFloors = areas.some(function (a) { return a.floors; });
 		html += '<div class="enc-board">';
 		areas.forEach(function (a) {
-			var e = s.areas[a.name] || {}, st = e.status || '', fam = caughtFamilies(s, a.name), tbs = tablesOf(a);
+			var e = s.areas[a.name] || {}, st = e.status || '', fam = caughtFamilies(s, a.name), tbs = encTablesOf(a);
 			var dl = dexLoc(a.romName || a.name);
 			var txt = st === 'caught' ? 'Caught' + (e.nick ? ': ' + e.nick : '') : st === 'dead' ? 'Dead' + (e.nick ? ': ' + e.nick : '') : st === 'failed' ? 'Failed' : st === 'skipped' ? 'Skipped' : 'No encounter yet';
 			html += '<section class="enc-col st-' + (st || 'none') + (tbs.length > 1 ? ' floors' : '') + '"><div class="enc-top"><div class="enc-area">' + esc(a.name) +
@@ -846,6 +857,9 @@
 		});
 		html += '</div>';
 		view.innerHTML = html;
+		// the board fills the window from where it starts
+		var bd = view.querySelector('.enc-board');
+		if (bd) document.body.style.setProperty('--enc-top', Math.round(bd.getBoundingClientRect().top + window.scrollY) + 'px');
 	}
 
 	// ---------- save sync ----------
@@ -1782,23 +1796,7 @@
 		return tr ? (RnbStore.global('prepLists', {})[tr] || []) : [];
 	}
 	function savePrepList(tr, l) { var all = RnbStore.global('prepLists', {}); if (l.length) all[tr] = l; else delete all[tr]; RnbStore.setGlobal('prepLists', all); }
-	function statusName(st) {
-		if (!st) return '';
-		if (st & 7) return 'asleep';
-		return st & 0x80 ? 'badly poisoned' : st & 8 ? 'poisoned' : st & 0x10 ? 'burned' : st & 0x20 ? 'frozen' : st & 0x40 ? 'paralysed' : 'status';
-	}
 	function prepTrainer() { var f = $('input.opposing').val() || '', o = f.indexOf(' ('); return o === -1 ? '' : f.substring(o + 2, f.lastIndexOf(')')); }
-	function prepAuto() {
-		var ps = RnbStore.get('partyState', null);
-		if (!ps || !ps.mons || !ps.mons.length) return [{ok: null, label: 'HP, status and levels', info: 'Sync from save on Run to check these'}];
-		var nm = function (m) { return m.nick || m.sp; }, cap = currentCap(runState());
-		var hurt = ps.mons.filter(function (m) { return m.hp < m.max; }), sick = ps.mons.filter(function (m) { return m.status; }), over = ps.mons.filter(function (m) { return cap && m.lv > cap; });
-		return [
-			{ok: !hurt.length, label: 'Full HP', info: hurt.length ? hurt.map(function (m) { return nm(m) + ' ' + (m.hp ? m.hp + '/' + m.max : 'fainted'); }).join(', ') : ps.mons.length + ' in the party'},
-			{ok: !sick.length, label: 'No status', info: sick.map(function (m) { return nm(m) + ' ' + statusName(m.status); }).join(', ')},
-			{ok: !over.length, label: 'Level cap ' + cap, info: over.length ? over.map(function (m) { return nm(m) + ' Lv ' + m.lv; }).join(', ') + ' above the cap' : ''}
-		].map(function (r) { r.src = ps.t; return r; });
-	}
 	function renderPrep(force) {
 		var notes = document.getElementById('trainer-notes-box');
 		if (!notes) return;
@@ -1806,21 +1804,15 @@
 		if (!box) {
 			box = document.createElement('details'); box.id = 'prep-box'; box.className = 'mid-notes prep-box';
 			box.open = RnbStore.global('tidy', {}).prep !== false;
-			box.innerHTML = '<summary>Before the fight <span id="prep-name"></span> <span id="prep-count" class="si-script-count"></span><span id="prep-issues" class="si-script-next"></span></summary><div id="prep-auto"></div><ul id="prep-own" class="prep-own"></ul>' +
+			box.innerHTML = '<summary>Before the fight <span id="prep-name"></span> <span id="prep-count" class="si-script-count"></span></summary><ul id="prep-own" class="prep-own"></ul>' +
 				'<div class="si-script-tools"><button type="button" class="si-btn" data-prep="add">+ Check</button><span class="si-grow"></span><button type="button" class="si-btn" data-prep="clear">Untick all</button></div>';
 			notes.parentNode.insertBefore(box, notes);
 			box.addEventListener('toggle', function () { var t = RnbStore.global('tidy', {}); t.prep = box.open; RnbStore.setGlobal('tidy', t); });
 		}
-		var tr = prepTrainer(), auto = prepAuto(), list = prepList(tr), ticks = (RnbStore.get('prepTicks', {})[tr] || {});
-		var known = auto.filter(function (r) { return r.ok !== null; });
-		var done = known.filter(function (r) { return r.ok; }).length + list.filter(function (x) { return ticks[x.id]; }).length, total = known.length + list.length;
+		var tr = prepTrainer(), list = prepList(tr), ticks = (RnbStore.get('prepTicks', {})[tr] || {});
+		var done = list.filter(function (x) { return ticks[x.id]; }).length, total = list.length;
 		$('#prep-name').text(tr ? '· ' + tname(tr) : '');
 		$('#prep-count').text(total ? done + '/' + total : '').toggleClass('all', total > 0 && done === total);
-		$('#prep-issues').text(auto.filter(function (r) { return r.ok === false; }).map(function (r) { return r.info; }).join(' · '));
-		el('prep-auto').innerHTML = auto.map(function (r) {
-			return '<div class="prep-row auto ' + (r.ok === null ? 'unknown' : r.ok ? 'ok' : 'bad') + '"><span class="prep-mark" aria-hidden="true">' + (r.ok === null ? '?' : r.ok ? '✓' : '!') + '</span><b>' + esc(r.label) + '</b>' +
-				(r.info ? '<span class="prep-info">' + esc(r.info) + '</span>' : '') + (r.src && r.ok !== null ? '<span class="prep-src" title="Read from your save when it was last synced">from save ' + esc(fmtTime(r.src).split(' ').pop()) + '</span>' : '') + '</div>';
-		}).join('');
 		var own = $('#prep-own');
 		if (!force && own.data('trainer') === tr && own.children().length === list.length) { own.find('li').each(function () { var on = !!ticks[this.getAttribute('data-prep-id')]; this.classList.toggle('done', on); $(this).find('input[type=checkbox]').prop('checked', on); }); return; }
 		own.data('trainer', tr).html(list.map(function (x) {
@@ -2311,7 +2303,7 @@
 		RnbStore.set('run', {}); RnbStore.set('events', []); RnbStore.set('fainted', {}); RnbStore.set('scriptTicks', {}); RnbStore.set('prepTicks', {});
 		updateCounts(); renderNotes(); el('bk-status').textContent = 'This attempt was reset. A restore point was kept.';
 	});
-	RnbStore.on(function (name) { if (name === 'events') updateCounts(); if (name === 'partyState' || name === 'run') renderPrep(); });
+	RnbStore.on(function (name) { if (name === 'events') updateCounts(); if (name === 'run') renderPrep(); });
 
 	$(function () {
 		if (!buildShell()) return;
