@@ -1029,3 +1029,79 @@ details.mid-notes[open] > summary::before { transform: rotate(45deg); }
 .enc .enc-t tbody td.enc-lv, .enc-t tbody td.enc-lv { border-left: 0 !important; width: 36px; }
 .enc-t td.enc-ck { width: 22px; text-align: center; }
 .enc-none { margin: 8px; font-size: 12px; color: var(--hub-muted); }
+
+/* apply a hit: clickable damage rolls under the main result */
+.roll-pick { max-width: 860px; margin: 8px auto 0; text-align: left; font-size: 13px; }
+.roll-pick:empty { display: none; }
+.rp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.rp-now { color: var(--hub-muted); }
+.rp-log { color: var(--hub-muted); font-size: 12px; margin-left: auto; }
+.rp-head .si-btn:first-of-type { margin-left: auto; }
+.rp-log + .si-btn { margin-left: 0; }
+.rp-row { display: flex; align-items: center; gap: 3px; margin-bottom: 4px; }
+.rp-lab { width: 52px; flex: none; font-size: 11px; font-weight: 600; color: var(--hub-muted); }
+.rp-roll { flex: 1; min-width: 0; font: inherit; font-size: 12px; font-weight: 600; padding: 5px 0; border-radius: 5px; cursor: pointer; border: 1px solid transparent; color: var(--hub-text); }
+.rp-roll.ok { background: var(--hub-ok-bg); }
+.rp-roll.mid { background: var(--hub-warn-bg, rgba(210,153,34,.18)); }
+.rp-roll.ko { background: var(--hub-bad-bg); color: var(--hub-bad); }
+.rp-roll:hover, .rp-roll:focus-visible { border-color: var(--hub-accent); outline: none; }
+.rp-none { margin: 0; color: var(--hub-muted); }
+#targetLeft, #targetRight { display: none !important; }
+.rp-hint { color: var(--hub-muted); font-size: 12px; }
+.rp-roll.on { border-color: var(--hub-accent); box-shadow: inset 0 0 0 1px var(--hub-accent); }
+
+/* switch-in table: fixed columns, no overlap */
+.si-table { table-layout: fixed; }
+.si-table col.c-sc { width: 34px; } .si-table col.c-pc { width: 56px; } .si-table col.c-sp { width: 34px; } .si-table col.c-ko { width: 28px; }
+.si-table th, .si-table td { padding: 4px 4px; overflow: hidden; text-overflow: ellipsis; }
+.si-table th:not(:first-child), .si-table td:not(:first-child) { text-align: right; }
+.si-table th:last-child, .si-table td:last-child { text-align: center; }
+.si-table td.si-name { overflow: hidden; text-overflow: ellipsis; }
+.si-vs { margin: 6px 0 4px; }
+.si-hard { margin-top: 6px; font-size: 12px; color: var(--hub-muted); }
+.si-hard b { color: inherit; }
+.si-table td.si-muted { text-align: left !important; }
+
+/* matchup colours: one scale from your best to their best. Strong green, light green, grey, light red, strong red */
+:root {
+	--mu-win: #1f8a3e; --mu-good: #d6efdc; --mu-even: #eef0f3; --mu-bad: #fbe0dc; --mu-lose: #c2412f;
+	--mu-win-edge: #1f8a3e; --mu-good-edge: #1f7a3c; --mu-even-edge: #5b6470; --mu-bad-edge: #a8321f; --mu-lose-edge: #c2412f;
+	--mu-win-text: #ffffff; --mu-good-text: #17602f; --mu-even-text: #4b5360; --mu-bad-text: #9a2d1c; --mu-lose-text: #ffffff;
+}
+.mu-cell.win, .mu-chip.win { background: var(--mu-win); color: var(--mu-win-text) !important; }
+.mu-cell.good, .mu-chip.good { background: var(--mu-good); color: var(--mu-good-text) !important; }
+.mu-cell.even, .mu-chip.even { background: var(--mu-even); color: var(--mu-even-text) !important; }
+.mu-cell.bad, .mu-chip.bad { background: var(--mu-bad); color: var(--mu-bad-text) !important; }
+.mu-cell.lose, .mu-chip.lose { background: var(--mu-lose); color: var(--mu-lose-text) !important; }
+.mu-cell.win *, .mu-cell.lose * { color: inherit !important; }
+.mu-cell.good .mu-g, .mu-cell.good .mu-k { color: var(--mu-good-text) !important; }
+.mu-cell.bad .mu-g, .mu-cell.bad .mu-k { color: var(--mu-bad-text) !important; }
+.mu-cell.win, .mu-cell.good, .mu-cell.bad, .mu-cell.lose, .mu-chip.win, .mu-chip.good, .mu-chip.bad, .mu-chip.lose { box-shadow: none !important; }
+
+/* Encounters in the colours of the tracker sheet (same in light and dark) */
+.enc-board { background: #ffffff; border-color: #bfbfbf; color: #000; }
+.enc-board .enc-col { border-right: 1px solid #bfbfbf; }
+.enc-board .enc-top { background: #434343; border-bottom: 0; }
+.enc-board .enc-col .enc-area, .enc-board .enc-col .enc-area .enc-dex { color: #fff !important; background: #434343; }
+.enc-board .enc-col .enc-area .enc-dex { opacity: .75; }
+.enc-board .enc-state, .enc-board .enc-state[class*="st-"] { background: #434343 !important; }
+.enc-board .enc-state select { border: 0 !important; box-shadow: none !important; border-radius: 3px; font-weight: 700; padding: 3px 6px; }
+.enc-board .enc-state.st-none select { background: #c9daf8 !important; color: #000 !important; }
+.enc-board .enc-state.st-caught select { background: #b6d7a8 !important; color: #000 !important; }
+.enc-board .enc-state.st-failed select { background: #e6b8af !important; color: #000 !important; }
+.enc-board .enc-state.st-dead select { background: #cc0000 !important; color: #fff !important; }
+.enc-board .enc-state.st-skipped select { background: #999999 !important; color: #000 !important; }
+.enc-board .enc-col .enc-floor { background: #efefef; color: #000; border-top: 1px solid #bfbfbf; }
+.enc-board .enc-col .enc-floor .enc-dex { color: #000; }
+.enc-board .enc-mh { color: #000; font-weight: 700; padding: 3px 8px; border-top: 1px solid #bfbfbf; }
+.enc-board .enc-mh.m-grass { background: #b6d7a8; } .enc-board .enc-mh.m-surf { background: #4a86e8; } .enc-board .enc-mh.m-superrod { background: #6fa8dc; }
+.enc-board .enc-mh.m-rocksmash { background: #e06666; } .enc-board .enc-mh.m-other { background: #b4a7d6; }
+.enc-board .enc-mh.locked { background: #f3f3f3; color: #666; } .enc-board .enc-mh.locked .hub-link { color: #1155cc; }
+.enc-board .enc-t td { color: #000 !important; font-weight: 700; border-bottom: 1px solid rgba(0,0,0,.12); }
+.enc-board .enc-t td .enc-rate, .enc-board .enc-t td small { color: rgba(0,0,0,.6) !important; }
+.enc-board .enc-t.m-grass td { background: #d9ead3; } .enc-board .enc-t.m-surf td { background: #4a86e8; } .enc-board .enc-t.m-superrod td { background: #6fa8dc; }
+.enc-board .enc-t.m-rocksmash td { background: #e06666; } .enc-board .enc-t.m-other td { background: #b4a7d6; }
+/* a finished area goes grey, like in the sheet */
+.enc-board .enc-col:not(.st-none) .enc-t td, .enc-board .enc-col:not(.st-none) .enc-mh { background: #666666 !important; color: #000 !important; }
+.enc-board .enc-sp.dupe span { color: rgba(0,0,0,.45) !important; }
+.enc-board .enc-none { color: #666; }

@@ -445,3 +445,9 @@ a, .links-lighten { color: #bb86fc; }
 /* eight tabs fit on one line */
 .hub-tab { padding: 10px 12px; font-size: 14.5px; white-space: nowrap; }
 @media (max-width: 1320px) { .hub-tab { padding: 8px 9px; font-size: 13.5px; } .hub-title { font-size: 20px; margin-right: 10px; } }
+
+/* matchup colours: one scale from your best to their best */
+:root {
+    --mu-win: #2f8a4c; --mu-good: #1e3a28; --mu-even: #2a2d33; --mu-bad: #45231f; --mu-lose: #b9372a;
+    --mu-win-text: #ffffff; --mu-good-text: #8fe0a6; --mu-even-text: #b0b6c0; --mu-bad-text: #ffaa9e; --mu-lose-text: #ffffff;
+}

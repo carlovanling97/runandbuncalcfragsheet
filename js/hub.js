@@ -815,9 +815,9 @@
 			if (!list.length) return '';
 			var shown = done(a) ? list.filter(function (x) { return e.mon && toId(speciesName(e.mon)) === toId(x.sp); }) : list;
 			if (!shown.length) return '';
-			if (!canUse(s, m[0]) && !encFilter.showLocked) return '<div class="enc-mh locked">' + m[1] + ' <button type="button" class="hub-link" data-enc-unlock>needs ' + esc(NEEDS[m[0]] || m[1]) + ' · ' + list.length + '</button></div>';
+			if (!canUse(s, m[0]) && !encFilter.showLocked) return '<div class="enc-mh m-' + m[0] + ' locked">' + m[1] + ' <button type="button" class="hub-link" data-enc-unlock>needs ' + esc(NEEDS[m[0]] || m[1]) + ' · ' + list.length + '</button></div>';
 			var fr = e.status ? 0 : list.reduce(function (t, y) { return t + (fam[famKey(y.sp)] ? 0 : (y.rate || 0)); }, 0), tot = list.reduce(function (t, y) { return t + (y.rate || 0); }, 0);
-			var h = '<div class="enc-mh' + (canUse(s, m[0]) ? '' : ' locked') + '">' + m[1] + '</div><table class="enc enc-t' + (canUse(s, m[0]) ? '' : ' locked') + '"><tbody>';
+			var h = '<div class="enc-mh m-' + m[0] + (canUse(s, m[0]) ? '' : ' locked') + '">' + m[1] + '</div><table class="enc enc-t m-' + m[0] + (canUse(s, m[0]) ? '' : ' locked') + '"><tbody>';
 			shown.forEach(function (x) {
 				var taken = fam[famKey(x.sp)], chosen = e.mon && toId(speciesName(e.mon)) === toId(x.sp);
 				var lv = x.min ? x.min + (x.max && x.max !== x.min ? '-' + x.max : '') : '';
@@ -1429,8 +1429,8 @@
 		if (RnbStore.get('muTrainer', null) !== tid) RnbStore.set('muTrainer', tid);
 		var t = P.trainers[tid], cap = currentCap(s);
 		muTid = tid; lrUsedNow = false;
-		var bring = (RnbStore.get('bring', {})[tid] || []), bringAlive = bring.filter(function (id) { return !isDead(id.substring(0, id.indexOf(' ('))); }).length, atCap = !!RnbStore.get('muAtCap', true), showDead = !!RnbStore.get('muDead', false), detail = RnbStore.get('muDetail', false);
-		var showLow = !!RnbStore.get('muLow', false), hiddenLow = 0, showFz = !!RnbStore.get('muFainted', false);
+		var bring = (RnbStore.get('bring', {})[tid] || []), bringAlive = bring.filter(function (id) { return !isDead(id.substring(0, id.indexOf(' ('))); }).length, atCap = false, showDead = false, detail = true;
+		var showLow = false, hiddenLow = 0, showFz = false;
 		var mine = playerSets().filter(function (m) { return showDead || !isDead(m.species); }).filter(function (m) {
 			var low = !atCap && m.group !== 'Team' && m.level && m.level < cap - 5;
 			if (low && !showLow) { hiddenLow++; return false; }
@@ -1446,11 +1446,6 @@
 			}).join('') + '</optgroup>';
 		});
 		html += '</select><span class="hub-muted mu-sync" title="Matchups and the calculator show the same trainer">synced with the calculator</span><button type="button" class="hub-btn primary" data-fight="' + esc(tid) + '">Open in calculator</button>' +
-			'<span class="tb-sep"></span><label class="hub-check"><input type="checkbox" id="mu-cap"' + (atCap ? ' checked' : '') + '> At level cap ' + cap + '</label>' +
-			'<label class="hub-check"><input type="checkbox" id="mu-detail"' + (detail ? ' checked' : '') + '> Moves and rolls</label>' +
-			'<label class="hub-check"><input type="checkbox" id="mu-dead"' + (showDead ? ' checked' : '') + '> Show dead</label>' +
-			(nFz ? '<label class="hub-check" title="Opponents marked fainted in the battle open in the calculator"><input type="checkbox" id="mu-fz"' + (showFz ? ' checked' : '') + '> Show fainted (' + nFz + ')</label>' : '') +
-			'<label class="hub-check" title="Box Pokémon more than 5 levels under the cap"><input type="checkbox" id="mu-low"' + (showLow ? ' checked' : '') + '> Show under-levelled' + (hiddenLow ? ' (' + hiddenLow + ')' : '') + '</label>' +
 			'<span class="tb-sep"></span><span class="mu-bring-info" title="Tick the box before a Pokémon to bring it. Answers on the Run tab and in the calculator then come from these.">' +
 			(bring.length ? (function () {
 				var alive = bring.filter(function (id) { return !isDead(id.substring(0, id.indexOf(' ('))); }).length, gone = bring.length - alive;
@@ -1574,14 +1569,113 @@
 		});
 	});
 
+	// ---------- apply a hit: the + beside a move lowers the defender's HP; the rolls under the result set which roll ----------
+	// "+" (the old Range Compare button) applies that move with the middle roll. Under the main result you see every roll
+	// as the HP that would be left: clicking one sets the roll of the last hit of that move, or adds a hit for another move.
+	// Hits in a row always count from the HP that is left. Undo takes the last hit back; Full HP clears the side.
+	var hitLog = [];
+	function rollsOf(dmg) {
+		if (typeof dmg === 'number') return [dmg];
+		if (!dmg || !dmg.length) return [];
+		if (typeof dmg[0] === 'number') return dmg.slice();
+		// two hits (Parental Bond style): add them up roll by roll
+		return dmg[0].map(function (d, i) { return dmg.reduce(function (t, h) { return t + (typeof h === 'number' ? h : h[i] || 0); }, 0); });
+	}
+	function defSideOf(resultId) { return resultId.indexOf('resultMoveL') === 0 ? 'p2' : 'p1'; }
+	function hpOf(side) { var $d = $('#' + side); return {cur: ~~$d.find('.current-hp').val(), max: ~~$d.find('.max-hp').text()}; }
+	function lastHit(side) { for (var i = hitLog.length - 1; i >= 0; i--) if (hitLog[i].side === side) return hitLog[i]; return null; }
+	// sets HP on a side and recalculates, keeping the move that is shown in the main result
+	function setDefHp(side, v) {
+		var $s = $('.result-move:checked'), had = $s.hasClass('locked-move');
+		$s.addClass('locked-move');
+		$('#' + side).find('.current-hp').val(Math.max(0, v)).trigger('keyup');
+		if (!had) $s.removeClass('locked-move');
+		rollPickRender();
+	}
+	function critRolls(result) {
+		if (result.move.isCrit) return [];
+		try { var m = result.move.clone(); m.isCrit = true; return rollsOf(calc.calculate(gen, result.attacker, result.defender, m, result.field).damage); } catch (e) { return []; }
+	}
+	function rollPickRender() {
+		var host = el('roll-pick');
+		if (!host) return;
+		var $sel = $('.result-move:checked'), rid = $sel.attr('id') || '', result = rid && window.findDamageResult ? findDamageResult($sel) : null;
+		if (!result) { host.innerHTML = ''; return; }
+		var side = defSideOf(rid), hp = hpOf(side), rolls = rollsOf(result.damage), last = lastHit(side);
+		var editing = last && last.rid === rid, base = editing ? last.before : hp.cur;
+		var crit = rolls.length && rolls[rolls.length - 1] > 0 ? critRolls(result) : [];
+		var btns = function (list, isCrit) {
+			return list.map(function (d, i) {
+				var left = Math.max(0, base - d), cls = left === 0 ? 'ko' : left <= hp.max / 2 ? 'mid' : 'ok';
+				var on = editing && last.dmg === d && last.crit === isCrit ? ' on' : '';
+				var pct = list.length === 16 ? ', roll ' + (85 + i) + '%' : '';
+				return '<button type="button" class="rp-roll ' + cls + on + '" data-rp-dmg="' + d + '" data-rp-crit="' + (isCrit ? 1 : 0) + '" title="' + d + ' damage' + pct + ', leaves ' + left + '/' + hp.max + '">' + (left === 0 ? 'KO' : left) + '</button>';
+			}).join('');
+		};
+		var log = hitLog.filter(function (h) { return h.side === side; });
+		host.setAttribute('data-side', side); host.setAttribute('data-rid', rid);
+		$('.btn-range-add').attr('title', 'Apply this hit to the other side (middle roll)');
+		host.innerHTML = '<div class="rp-head"><b>' + esc(result.move.name) + ' on ' + esc(result.defender.name) + '</b><span class="rp-now">' + hp.cur + '/' + hp.max + ' HP</span>' +
+			'<span class="rp-hint">' + (editing ? 'click a roll to change this hit' : 'click a roll to apply it') + '</span>' +
+			(log.length ? '<span class="rp-log">' + log.map(function (h) { return esc(h.label) + (h.crit ? ' crit' : '') + ' ' + h.dmg; }).join(' · ') + '</span><button type="button" class="si-btn" data-rp="undo">Undo</button>' : '') +
+			(hp.cur < hp.max ? '<button type="button" class="si-btn" data-rp="full">Full HP</button>' : '') + '</div>' +
+			(rolls.length && rolls[rolls.length - 1] > 0 ? '<div class="rp-row"><span class="rp-lab">HP left</span>' + btns(rolls, false) + '</div>' +
+				(crit.length ? '<div class="rp-row crit"><span class="rp-lab">Crit</span>' + btns(crit, true) + '</div>' : '') : '');
+	}
+	function applyHit(rid, d, crit, replace) {
+		var side = defSideOf(rid), hp = hpOf(side), last = lastHit(side), name = ($('#' + rid + ' + label').text() || 'Hit').trim();
+		if (replace && last && last.rid === rid) { last.dmg = d; last.crit = crit; setDefHp(side, last.before - d); return; }
+		hitLog.push({side: side, rid: rid, before: hp.cur, dmg: d, crit: crit, label: name});
+		setDefHp(side, hp.cur - d);
+	}
+	$(document).on('click', '.rp-roll', function () {
+		var host = el('roll-pick');
+		applyHit(host.getAttribute('data-rid'), +this.getAttribute('data-rp-dmg'), this.getAttribute('data-rp-crit') === '1', true);
+	});
+	$(document).on('click', '[data-rp]', function () {
+		var side = el('roll-pick').getAttribute('data-side'), act = this.getAttribute('data-rp');
+		if (act === 'undo') {
+			for (var i = hitLog.length - 1; i >= 0; i--) if (hitLog[i].side === side) { var h = hitLog.splice(i, 1)[0]; setDefHp(side, h.before); return; }
+		} else {
+			hitLog = hitLog.filter(function (h) { return h.side !== side; });
+			setDefHp(side, hpOf(side).max);
+		}
+	});
+	// the + beside each move: Range Compare is gone, so it applies that move to the defender (middle roll)
+	document.addEventListener('click', function (e) {
+		var btn = e.target.closest && e.target.closest('.btn-range-add');
+		if (!btn) return;
+		e.preventDefault(); e.stopPropagation();
+		var rid = 'resultMove' + btn.getAttribute('data-side') + btn.getAttribute('data-idx'), $r = $('#' + rid);
+		if (!$r.length) return;
+		$r.prop('checked', true).change();
+		var result = findDamageResult($r), rolls = result ? rollsOf(result.damage) : [];
+		if (!rolls.length || rolls[rolls.length - 1] <= 0) return;
+		applyHit(rid, rolls[Math.floor((rolls.length - 1) / 2)], false, false);
+	}, true);
+	$(function () {
+		var dv = document.getElementById('damageValues');
+		if (!dv) return;
+		var box = document.createElement('div'); box.id = 'roll-pick'; box.className = 'roll-pick';
+		var grp = dv.closest('.main-result-group'); (grp || dv.parentNode).appendChild(box);
+		// the calc rewrites the damage line after every calculation and move pick: follow it
+		new MutationObserver(function () { rollPickRender(); }).observe(dv, {childList: true, characterData: true, subtree: true});
+		// a different Pokémon on a side starts its hit list over
+		$(document).on('change', '.set-selector', function () { var side = $(this).closest('#p1').length ? 'p1' : $(this).closest('#p2').length ? 'p2' : ''; if (side) hitLog = hitLog.filter(function (h) { return h.side !== side; }); });
+		$('.btn-range-add').attr('title', 'Apply this hit (middle roll)');
+		rollPickRender();
+	});
+
 	// ---------- before the fight: a checklist above the trainer notes ----------
 	// Automatic rows come from the party in your last save (HP, status, level against the cap).
 	// Your own rows are one list for every fight; ticks count per trainer and per attempt.
-	var PREP_DEFAULT = ['Saved the game', 'Lead in the first slot', 'Held items set', 'Healing items in the bag'];
+	// no ready-made checks: you add your own. The four that used to come with it are dropped unless you changed their text.
+	var PREP_OLD = {p0: 'Saved the game', p1: 'Lead in the first slot', p2: 'Held items set', p3: 'Healing items in the bag'};
 	function prepList() {
-		var l = RnbStore.global('prepList', null);
-		if (!l) { l = PREP_DEFAULT.map(function (t, i) { return {id: 'p' + i, text: t}; }); RnbStore.setGlobal('prepList', l); }
-		return l;
+		var l = RnbStore.global('prepList', []);
+		var kept = l.filter(function (x) { return PREP_OLD[x.id] !== x.text; });
+		if (kept.length !== l.length) RnbStore.setGlobal('prepList', kept);
+		return kept;
 	}
 	function statusName(st) {
 		if (!st) return '';
@@ -2298,7 +2392,9 @@
 		};
 		var trash = document.getElementById('trashFieldset'); wrap(trash && trash.parentNode, 'trash', 'Trash and colour coding');
 		var imp = document.querySelector('.poke-import'); wrap(imp && imp.parentNode, 'import', 'Import / Export');
-		wrap(document.querySelector('.panel.range-compare'), 'range', 'Range Compare');
+		// Range Compare is replaced by applying hits (the + beside each move and the rolls under the result)
+		var rc = document.querySelector('.panel.range-compare'); if (rc) rc.style.display = 'none';
+		var rcOn = document.getElementById('rangeCompare'); if (rcOn && !rcOn.checked) { rcOn.checked = true; $(rcOn).change(); }
 		wrap(document.querySelector('body > .credits'), 'credits', 'Settings and credits');
 		// trainer notes in the middle column, under the field, always at hand (open by default)
 		var nb = document.getElementById('trainer-notes-box'), impF = document.querySelector('details[data-tidy-fold="import"]'), fiEl = document.getElementById('fieldInfo');

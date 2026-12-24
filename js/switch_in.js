@@ -217,7 +217,7 @@
 			: vd && ans ? ''
 			: vd ? '<span class="si-best-note' + (lost ? ' lost' : '') + '">' + (lost ? 'no one to switch to' : '') + '</span>' : '';
 		var runNow = RnbStore.get('run', {});
-		if (!runNow.areas || !Object.keys(runNow.areas).length) ansHtml = '<span class="si-best-note">No run loaded: Sync from save on Run</span>';
+		if (!runNow.areas || !Object.keys(runNow.areas).length) ansHtml = '';
 		if (aiTop && /Last Resort/.test(aiTop.m)) {
 			var others = [1, 2, 3, 4].map(function (i) { return $('label[for="resultMoveR' + i + '"]').text(); }).filter(function (m) { return m && m !== aiTop.m && !/No Move/.test(m); });
 			// used already in this fight (a logged hit by Last Resort): no warning
@@ -229,7 +229,7 @@
 		else if (aiTop && aiTop.m === 'Spikes') aiTop.prompt = '<button type="button" class="si-btn" data-add-spikes title="Add a layer of Spikes on your side once it is up">spikes +1</button>';
 		var tr = window.RNB_PROGRESS && RNB_PROGRESS.trainers[data.opp.trainer];
 		if (tr && tr.double) ansHtml += '<span class="hub-pill" title="Double battle: the advice covers the two Pokémon in the calculator; partners and spread moves are not in it">Doubles</span>';
-		if (aiTop) ansHtml += '<span class="si-ai" title="The calculator\'s AI move chances for ' + esc(data.opp.species) + ' (AI Document 1.07)">AI likely: <b>' + esc(aiTop.m) + '</b> ' + Math.round(aiTop.p) + '%' + (aiTop.note ? ' <span class="si-warn-note">(' + esc(aiTop.note) + ')</span>' : '') + '</span>' + (aiTop.prompt || '');
+		if (aiTop) ansHtml += '<span class="si-ai" title="The calculator\'s AI move chances for ' + esc(data.opp.species) + ' (AI Document 1.07)">AI: <b>' + esc(aiTop.m) + '</b> ' + Math.round(aiTop.p) + '%' + (aiTop.note ? ' <span class="si-warn-note">(' + esc(aiTop.note) + ')</span>' : '') + '</span>' + (aiTop.prompt || '');
 		var hpOf = function (side) { var b = $('#p' + side); return (b.find('.current-hp').first().val() || '?') + '/' + (b.find('.max-hp').first().text() || '?'); };
 		var word = !vd ? '' : ans && ans.better ? 'Switch' : lost ? 'Losing' : 'Stay';
 		var wordHtml = word ? '<span class="si-word ' + word.toLowerCase() + '" title="Stay: staying in is best. Switch: the hard switch shown does better. Losing: you lose this 1v1 and no switch does better">' + word + '</span>' : '';
@@ -248,27 +248,26 @@
 		renderDock(data, strip);
 		$('#si-details').prop('hidden', !open);
 
-		var html = '<p class="si-vs">Who comes in if <b>' + esc(data.opp.species) + '</b> faints (your <b>' + esc(myName()) + '</b> on the field)' + (isDeadMine(currentPlayer().species) ? ' <span class="si-bad-note">(dead: load the Pokémon you will have out)</span>' : '') + '</p>';
-		html += '<table class="si-table"><thead><tr><th>Pok&eacute;mon</th><th>Score</th><th>Reason</th>' +
-			'<th title="Max roll of its best move against your ' + esc(myName()) + ' (current HP); the AI scores switch-ins on max rolls">Hits you</th>' +
-			'<th title="Max roll of your ' + esc(myName()) + '\'s best move against it (full HP)">You hit</th><th title="Its Speed; yours is ' + esc(String(data.rows.filter(function (r) { return r.plSpe; }).map(function (r) { return r.plSpe; })[0] || '')) + '">Spe</th><th title="Fainted">KO</th></tr></thead><tbody>';
+		var html = '<p class="si-vs" title="Against your ' + esc(myName()) + ' on the field. Equal scores go to the first in party order; damage uses max rolls; speed ties count as faster for the AI (AI Document 1.07).">If <b>' + esc(data.opp.species) + '</b> faints' + (isDeadMine(currentPlayer().species) ? ' <span class="si-bad-note">(yours is dead: load the next one)</span>' : '') + '</p>';
+		html += '<table class="si-table"><colgroup><col><col class="c-sc"><col class="c-pc"><col class="c-pc"><col class="c-sp"><col class="c-ko"></colgroup><thead><tr><th></th><th title="AI switch-in score (+5 best, -1 worst)">AI</th>' +
+			'<th title="Max roll of its best move against your ' + esc(myName()) + ' (current HP); the AI scores switch-ins on max rolls">To you</th>' +
+			'<th title="Max roll of your ' + esc(myName()) + '\'s best move against it (full HP)">To it</th><th title="Its Speed; yours is ' + esc(String(data.rows.filter(function (r) { return r.plSpe; }).map(function (r) { return r.plSpe; })[0] || '')) + '">Spe</th><th title="Fainted">KO</th></tr></thead><tbody>';
 		data.rows.forEach(function (r) {
 			var cls = r === data.next ? 'si-row si-winner' : 'si-row si-' + r.status;
 			html += '<tr class="' + cls + '"><td class="si-name" title="Party slot ' + r.slot + '">' + img(r.species) + esc(r.species) + '</td>';
 			if (r.status === 'ok') {
-				html += '<td><span class="si-score ' + scoreCls(r.score) + '">' + fmtScore(r.score) + '</span></td><td class="si-reason" title="' + esc(r.reason) + '">' + esc(SHORT[r.reason] || r.reason) + '</td>' +
+				html += '<td><span class="si-score ' + scoreCls(r.score) + '" title="' + esc(SHORT[r.reason] || r.reason) + ': ' + esc(r.reason) + '">' + fmtScore(r.score) + '</span></td>' +
 					'<td class="' + (r.ohko ? 'si-bold' : '') + '">' + fmtPct(r.dealt) + '</td><td class="' + (r.ohkod ? 'si-bold' : '') + '">' + fmtPct(r.taken) + '</td>' +
 					'<td title="Its Speed ' + r.aiSpe + ', yours ' + r.plSpe + (r.tie ? ': a tie, the AI counts it as faster' : '') + '">' + r.aiSpe + (r.tie ? '=' : '') + '</td>';
 			} else {
-				html += '<td></td><td colspan="4" class="si-muted">' + (r.status === 'active' ? 'On the field now' : r.status === 'fainted' ? 'Fainted' : 'Set not found') + '</td>';
+				html += '<td colspan="4" class="si-muted">' + (r.status === 'active' ? 'On the field now' : r.status === 'fainted' ? 'Fainted' : 'Set not found') + '</td>';
 			}
 			html += '<td>' + (r.status === 'active' ? '' : '<input type="checkbox" class="si-faint" data-set="' + esc(r.setId) + '"' + (r.status === 'fainted' ? ' checked' : '') + ' aria-label="Fainted">') + '</td></tr>';
 		});
 		html += '</tbody></table>';
 		html += '<div class="si-hard" title="' + (data.doubles ? 'In doubles the AI does not switch, apart from niche cases such as Perish Song (AI Document 1.07).'
-			: 'A hard switch needs all its moves at -5 or lower (Encore, PP, Choice lock) and 50% HP or more; then 50% chance (AI Document 1.07).') + '"><b>Hard switch</b> ' +
-			(data.doubles ? 'none in doubles' : data.hard ? 'only when all its moves score -5 or lower; then a 50% chance it switches to <b>' + esc(data.hard.species) + '</b>' : 'will not happen') + ' <span class="si-why">why?</span></div>';
-		html += '<p class="si-foot" title="AI Document 1.07: equal scores go to the first in party order; damage uses max rolls; speed ties count as faster for the AI.">Ties: party order. Max rolls. Speed ties: AI first.</p>';
+			: 'A hard switch needs all its moves at -5 or lower (Encore, PP, Choice lock) and 50% HP or more; then 50% chance (AI Document 1.07).') + '">Hard switch: ' +
+			(data.doubles ? 'none in doubles' : data.hard ? '50% to <b>' + esc(data.hard.species) + '</b> if all its moves are -5 or lower' : 'no') + '</div>';
 		$body.html(html);
 		$('#si-tie-faster').prop('checked', tieIsFaster());
 	}
