@@ -1105,3 +1105,34 @@ details.mid-notes[open] > summary::before { transform: rotate(45deg); }
 .enc-board .enc-col:not(.st-none) .enc-t td, .enc-board .enc-col:not(.st-none) .enc-mh { background: #666666 !important; color: #000 !important; }
 .enc-board .enc-sp.dupe span { color: rgba(0,0,0,.45) !important; }
 .enc-board .enc-none { color: #666; }
+
+/* Frags: race chart and per-fight stack */
+.frace { width: 100%; height: auto; display: block; }
+.frace .fr-grid { stroke: var(--hub-line); stroke-width: 1; }
+.frace .fr-ax { font-size: 11px; fill: var(--hub-muted); }
+.frace .fr-line { stroke-width: 2.5; stroke-linejoin: round; }
+.frace .fr-end { font-size: 12px; font-weight: 600; }
+.frace .fr-end.dead { text-decoration: line-through; opacity: .7; }
+.frace .fr-death { font-size: 13px; font-weight: 700; fill: var(--hub-bad); }
+.fstack { display: flex; align-items: flex-end; gap: 14px; overflow-x: auto; padding: 8px 2px 0; border-bottom: 1px solid var(--hub-line); }
+.fs-col { flex: 0 0 96px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.fs-tot { font-size: 12px; }
+.fs-bar { width: 44px; display: flex; flex-direction: column-reverse; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; min-height: 2px; }
+.fs-bar .sc-seg { display: block; min-height: 4px; }
+.fs-lab { font-size: 11px; color: var(--hub-muted); text-align: center; width: 96px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-close { margin-left: 4px; font: inherit; font-size: 16px; line-height: 1; width: 24px; height: 24px; padding: 0; border: 1px solid var(--hub-border); border-radius: 6px; background: transparent; color: var(--hub-muted); cursor: pointer; }
+
+/* Encounters aligned like the sheet: fixed column width, fixed row height, the same rows in every column */
+.enc-count { margin: 0 0 8px; }
+.enc-board .enc-col { min-width: 0; }
+.enc-board .enc-sub { flex: none; width: 236px; min-width: 0; }
+.enc-board .enc-col .enc-area { height: 34px; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.enc-board .enc-state { height: 36px; box-sizing: border-box; }
+.enc-board .enc-col .enc-floor { height: 24px; box-sizing: border-box; padding: 3px 8px; white-space: nowrap; overflow: hidden; }
+.enc-board .enc-mh { height: 22px; box-sizing: border-box; white-space: nowrap; overflow: hidden; }
+.enc-board .enc-t { table-layout: fixed; width: 100%; }
+.enc-board .enc-t col.c-lv { width: 42px; } .enc-board .enc-t col.c-ck { width: 28px; }
+.enc-board .enc-t td { height: 30px; box-sizing: border-box; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.enc-board .enc-t td.enc-sp > * { vertical-align: middle; }
+.enc-board .enc-t tr.enc-blank td { background: #ffffff !important; }
+.enc-board .enc-col:not(.st-none) .enc-t tr.enc-blank td { background: #666666 !important; }

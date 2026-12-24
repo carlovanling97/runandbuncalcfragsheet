@@ -802,23 +802,19 @@
 		var s = runState(), view = el('hub-enc');
 		var areas = AREAS.slice();
 		var html = '<div class="hub-head"><div><h2>Encounters</h2></div></div>';
-		html += '<div class="hub-toolbar">' +
-			'<label class="hub-check"><input type="checkbox" id="enc-fold"' + (encFilter.foldDone ? ' checked' : '') + '> Fold done areas</label>' +
-			'<label class="hub-check"><input type="checkbox" id="enc-locked"' + (encFilter.showLocked ? ' checked' : '') + '> Show Surf and Super Rod before you have them</label>' +
-			'<span class="hub-muted">' + areas.length + ' areas</span></div>';
+		html += '<p class="hub-muted enc-count">' + areas.length + ' areas</p>';
 		if (!areas.length) { view.innerHTML = html + '<div class="hub-empty"><h3>No areas here</h3><p>Pick another split or show all areas.</p></div>'; return; }
 		// one column per area, like the tracker sheet; an area with several maps (Granite Cave) gets a column per floor under one header and one status
-		var done = function (a) { var e = s.areas[a.name]; return encFilter.foldDone && e && e.status; };
-		var capNow = currentCap(s);
+		// like the sheet: every method has the same rows in every column, so a row is the same row everywhere
+		var capNow = currentCap(s), rowsOf = {};
+		areas.forEach(function (a) { tablesOf(a).forEach(function (tb) { METHODS.forEach(function (m) { var n = (tb.methods[m[0]] || []).length; if (n > (rowsOf[m[0]] || 0)) rowsOf[m[0]] = n; }); }); });
+		if (rowsOf.grass > 12) rowsOf.grass = 12; // the sheet's 12 land slots; Altering Cave runs on below
 		var methodBlock = function (a, tb, m, e, fam) {
-			var list = tb.methods[m[0]] || [];
-			if (!list.length) return '';
-			var shown = done(a) ? list.filter(function (x) { return e.mon && toId(speciesName(e.mon)) === toId(x.sp); }) : list;
-			if (!shown.length) return '';
-			if (!canUse(s, m[0]) && !encFilter.showLocked) return '<div class="enc-mh m-' + m[0] + ' locked">' + m[1] + ' <button type="button" class="hub-link" data-enc-unlock>needs ' + esc(NEEDS[m[0]] || m[1]) + ' · ' + list.length + '</button></div>';
+			var list = tb.methods[m[0]] || [], rows = Math.max(rowsOf[m[0]] || 0, list.length);
+			if (!rowsOf[m[0]]) return '';
 			var fr = e.status ? 0 : list.reduce(function (t, y) { return t + (fam[famKey(y.sp)] ? 0 : (y.rate || 0)); }, 0), tot = list.reduce(function (t, y) { return t + (y.rate || 0); }, 0);
-			var h = '<div class="enc-mh m-' + m[0] + (canUse(s, m[0]) ? '' : ' locked') + '">' + m[1] + '</div><table class="enc enc-t m-' + m[0] + (canUse(s, m[0]) ? '' : ' locked') + '"><tbody>';
-			shown.forEach(function (x) {
+			var h = '<div class="enc-mh m-' + m[0] + '">' + m[1] + '</div><table class="enc enc-t m-' + m[0] + '"><colgroup><col class="c-lv"><col><col class="c-ck"></colgroup><tbody>';
+			list.forEach(function (x) {
 				var taken = fam[famKey(x.sp)], chosen = e.mon && toId(speciesName(e.mon)) === toId(x.sp);
 				var lv = x.min ? x.min + (x.max && x.max !== x.min ? '-' + x.max : '') : '';
 				var over = x.min && x.min > capNow, part = !over && x.max && x.max > capNow;
@@ -826,8 +822,10 @@
 						'<span class="enc-name" data-dex="' + esc(dexMon(x.sp)) + '" title="Open ' + esc(x.sp) + ' in the Pokédex">' + sprite(x.sp, 'xs') + '<span>' + esc(x.sp) + '</span></span>' + (x.rate && taken && !e.status ? '<small title="' + x.rate + '% before dupes: the dupes clause skips it">skip</small>' : x.rate ? '<small' + (!taken && fr && fr < tot ? ' title="' + x.rate + '% before dupes, ' + Math.round(x.rate / fr * 100) + '% with the dupes clause"' : '') + '>' + (!taken && fr && fr < tot ? '<b>' + Math.round(x.rate / fr * 100) + '%</b>' : x.rate + '%') + '</small>' : '') + '</td>' +
 						'<td class="enc-ck"><input type="checkbox" data-enc-area="' + esc(a.name) + '" data-enc-sp="' + esc(x.sp) + '"' + (chosen ? ' checked' : '') + ' aria-label="Caught ' + esc(x.sp) + '"></td></tr>';
 			});
+			for (var k = list.length; k < rows; k++) h += '<tr class="enc-blank"><td colspan="3"></td></tr>';
 			return h + '</tbody></table>';
 		};
+		var hasFloors = areas.some(function (a) { return a.floors; });
 		html += '<div class="enc-board">';
 		areas.forEach(function (a) {
 			var e = s.areas[a.name] || {}, st = e.status || '', fam = caughtFamilies(s, a.name), tbs = tablesOf(a);
@@ -842,9 +840,7 @@
 			tbs.forEach(function (tb) {
 				var fd = tb.name ? dexLoc(a.romName || a.name, tb.name) : '';
 				var body = METHODS.map(function (m) { return methodBlock(a, tb, m, e, fam); }).join('');
-				if (!body && tb.name && done(a)) return;
-				html += '<div class="enc-sub">' + (tb.name ? '<div class="enc-floor">' + (fd ? '<a href="#" class="enc-dex" data-dex="' + esc(fd) + '" title="Open in the Pokédex">' + esc(tb.name) + '</a>' : esc(tb.name)) + '</div>' : '') +
-					(body || '<p class="enc-none">' + (done(a) ? '' : 'Nothing here') + '</p>') + '</div>';
+				html += '<div class="enc-sub">' + (tb.name ? '<div class="enc-floor">' + (fd ? '<a href="#" class="enc-dex" data-dex="' + esc(fd) + '" title="Open in the Pokédex">' + esc(tb.name) + '</a>' : esc(tb.name)) + '</div>' : hasFloors ? '<div class="enc-floor"></div>' : '') + body + '</div>';
 			});
 			html += '</div></section>';
 		});
@@ -1018,8 +1014,9 @@
 
 	// ---------- Frags ----------
 	// Colour follows the Pokémon (order of its first logged event), never its rank.
-	function fragData() {
-		var ev = RnbEvents.list(), by = {}, order = [], sets = playerSets(), nowMemo = {};
+	function evSplit(e) { return e.foe ? splitOfTrainer(e.foe.trainer) : (e.area && areaByName(e.area) ? areaByName(e.area).split : -1); }
+	function fragData(keep) {
+		var ev = RnbEvents.list().filter(keep || function () { return true; }), by = {}, order = [], sets = playerSets(), nowMemo = {};
 		// one row per Pokémon, also after it evolved: frags as a Gossifleur count for the Eldegoss it is now
 		var nowForm = function (sp) { if (nowMemo[sp]) return nowMemo[sp]; var m = sets.filter(function (x) { return sameFamily(x.species, sp); })[0]; return (nowMemo[sp] = m ? m.species : sp); };
 		ev.forEach(function (e) {
@@ -1031,6 +1028,7 @@
 				r.ko++; r.victims.push(e);
 				var sp = e.foe ? splitOfTrainer(e.foe.trainer) : -1;
 				r.perSplit[sp] = (r.perSplit[sp] || 0) + 1;
+				if (e.foe) r.perTrainer = r.perTrainer || {}, r.perTrainer[e.foe.trainer] = (r.perTrainer[e.foe.trainer] || 0) + 1;
 			} else if (e.type === 'death') r.deaths++;
 		});
 		var list = order.map(function (k) { return by[k]; }).sort(function (a, b) { return b.ko - a.ko || a.deaths - b.deaths; });
@@ -1089,7 +1087,7 @@
 	// One row per Pokémon: frags bar on a fixed scale with the victims inline.
 	function fragRows(d) {
 		var rows = d.mons.filter(function (m) { return m.ko || m.deaths; });
-		playerSets().filter(function (m) { return m.group === 'Team'; }).forEach(function (m) { if (!rows.some(function (r) { return r.species === m.species; })) rows.push({species: m.species, ko: 0, deaths: 0, victims: []}); });
+		if (!fragMon) playerSets().filter(function (m) { return m.group === 'Team'; }).forEach(function (m) { if (!rows.some(function (r) { return r.species === m.species; })) rows.push({species: m.species, ko: 0, deaths: 0, victims: []}); });
 		if (!rows.length) return '<div class="hub-empty small">No frags yet. In the calculator, press <b>KO</b> when your Pokémon knocks one out.</div>';
 		var max = Math.max(1, Math.max.apply(null, rows.map(function (m) { return m.ko; })));
 		return '<div class="frows">' + rows.map(function (m) {
@@ -1102,30 +1100,103 @@
 				}).join('') + '</div></div>';
 		}).join('') + '</div>';
 	}
+	// columns for the race and the per-fight stack: the splits, or the fights of one split
+	function fragCols(d, only) {
+		if (only === null) {
+			var s = runState(), last = Math.max(nextBossIndex(s), 0);
+			d.events.forEach(function (e) { var k = evSplit(e); if (k > last) last = k; });
+			var c = []; for (var i = 0; i <= last; i++) c.push({key: i, label: (i + 1) + ' · ' + splitShort(i), of: function (e) { return evSplit(e); }});
+			return c;
+		}
+		var seen = [];
+		d.events.slice().sort(function (a, b) { return a.t < b.t ? -1 : 1; }).forEach(function (e) { if (e.foe && seen.indexOf(e.foe.trainer) === -1) seen.push(e.foe.trainer); });
+		return seen.map(function (tid) { return {key: tid, label: tname(tid), of: function (e) { return e.foe && e.foe.trainer; }}; });
+	}
+	// 3. Race: a line per Pokémon with its frags added up, a cross where it died
+	function fragRace(d, only) {
+		var cols = fragCols(d, only), mons = d.mons.filter(function (m) { return m.ko; });
+		if (!mons.length || !cols.length) return '';
+		var W = 1000, H = 250, L = 34, R = 150, T = 14, B = 34, n = cols.length;
+		var x = function (i) { return L + (n ? i * (W - L - R) / n : 0); };
+		var series = mons.map(function (m) {
+			var c = 0, pts = [0], deathAt = -1;
+			cols.forEach(function (col, ci) {
+				d.events.forEach(function (e) {
+					if (!e.mine || !sameFamily(e.mine.species, m.species) || col.of(e) !== col.key) return;
+					if (e.type === 'ko') c++; else if (e.type === 'death') deathAt = ci + 1;
+				});
+				pts.push(c);
+			});
+			return {m: m, pts: pts, deathAt: deathAt};
+		});
+		var top = Math.max(1, Math.max.apply(null, series.map(function (sr) { return sr.pts[sr.pts.length - 1]; })));
+		var step = top <= 6 ? 1 : top <= 15 ? 3 : top <= 30 ? 5 : 10; top = Math.ceil(top / step) * step;
+		var y = function (v) { return T + (H - T - B) * (1 - v / top); };
+		var g = '';
+		for (var v = 0; v <= top; v += step) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="fr-grid"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" class="fr-ax" text-anchor="end">' + v + '</text>';
+		g += '<text x="' + x(0) + '" y="' + (H - 12) + '" class="fr-ax" text-anchor="middle">start</text>';
+		cols.forEach(function (col, ci) { g += '<text x="' + x(ci + 1) + '" y="' + (H - 12) + '" class="fr-ax" text-anchor="middle">' + esc(col.label.length > 16 ? col.label.slice(0, 15) + '…' : col.label) + '<title>' + esc(col.label) + '</title></text>'; });
+		// end labels pushed apart so they do not overlap
+		var ends = series.map(function (sr) { return {sr: sr, y: y(sr.pts[sr.pts.length - 1])}; }).sort(function (a, b) { return a.y - b.y; });
+		for (var k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 14) ends[k].y = ends[k - 1].y + 14;
+		series.forEach(function (sr) {
+			var col = seriesVar(sr.m.species, d.order), nm = nickFor(sr.m.species) || sr.m.species;
+			g += '<polyline class="fr-line" fill="none" stroke="' + col + '" points="' + sr.pts.map(function (v, i) { return x(i) + ',' + y(v); }).join(' ') + '"/>';
+			sr.pts.forEach(function (v, i) { if (i) g += '<circle cx="' + x(i) + '" cy="' + y(v) + '" r="3.5" fill="' + col + '"><title>' + esc(nm + ': ' + v + ' frags after ' + cols[i - 1].label) + '</title></circle>'; });
+			if (sr.deathAt > 0) g += '<text x="' + x(sr.deathAt) + '" y="' + (y(sr.pts[sr.deathAt]) - 7) + '" class="fr-death" text-anchor="middle">✝<title>' + esc(nm + ' died in ' + cols[sr.deathAt - 1].label) + '</title></text>';
+		});
+		ends.forEach(function (e) { var sr = e.sr; g += '<text x="' + (W - R + 8) + '" y="' + (e.y + 4) + '" class="fr-end' + (isDead(sr.m.species) ? ' dead' : '') + '" fill="' + seriesVar(sr.m.species, d.order) + '">' + esc(nickFor(sr.m.species) || sr.m.species) + ' ' + sr.pts[sr.pts.length - 1] + '</text>'; });
+		return '<svg class="frace" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Frags per Pokémon added up' + (only === null ? ' per split' : ' per fight') + '">' + g + '</svg>';
+	}
+	// 2. per fight within one split: a stacked column per fight, a segment per Pokémon
+	function fightStack(d, only) {
+		var cols = fragCols(d, only), mons = d.mons.filter(function (m) { return m.ko; });
+		if (!cols.length) return '<p class="hub-muted">No fights logged in this split.</p>';
+		var val = function (m, col) { return (m.perTrainer || {})[col.key] || 0; };
+		var tot = cols.map(function (col) { return mons.reduce(function (t, m) { return t + val(m, col); }, 0); }), top = Math.max(1, Math.max.apply(null, tot));
+		return '<div class="fstack">' + cols.map(function (col, ci) {
+			var deaths = d.events.filter(function (e) { return e.type === 'death' && e.foe && e.foe.trainer === col.key; }).length;
+			return '<div class="fs-col"><b class="fs-tot">' + tot[ci] + (deaths ? ' <span class="sc-death" title="' + deaths + ' died here">✝' + (deaths > 1 ? deaths : '') + '</span>' : '') + '</b><div class="fs-bar" style="height:' + (tot[ci] / top * 150) + 'px">' +
+				mons.map(function (m) { var v = val(m, col); return v ? '<span class="sc-seg" data-tip="' + esc((nickFor(m.species) || m.species) + ': ' + v) + '" style="flex:' + v + ';background:' + seriesVar(m.species, d.order) + '"></span>' : ''; }).join('') +
+				'</div><span class="fs-lab" title="' + esc(col.label) + '">' + esc(col.label) + '</span></div>';
+		}).join('') + '</div>' + '<div class="sc-legend">' + mons.map(function (m) { return '<span><i style="background:' + seriesVar(m.species, d.order) + '"></i>' + esc(label(m.species)) + '</span>'; }).join('') + '</div>';
+	}
+	var fragSplit = null, fragMon = '';
 	function uniq(a) { var seen = {}; return a.filter(function (x) { if (seen[x]) return false; seen[x] = 1; return true; }); }
 	function deadSpecies() { var s = runState(); return Object.keys(s.areas).filter(function (a) { return s.areas[a].status === 'dead' && s.areas[a].mon; }).map(function (a) { return speciesName(s.areas[a].mon); }); }
 	var faPick = null;
 	function faTrainer() { return faPick && P.trainers[faPick] ? faPick : (P.trainers[currentTrainerId()] ? currentTrainerId() : P.order[0]); }
 	function renderFrags() {
-		var view = el('hub-frags'), d = fragData();
+		var full = fragData(), only = fragSplit, view = el('hub-frags');
+		// one split picked: every table and chart below shows only that split
+		var monOk = function (e) { return !fragMon || (e.mine && sameFamily(e.mine.species, fragMon)); };
+		var d = only === null && !fragMon ? full : fragData(function (e) { return (only === null || evSplit(e) === only) && monOk(e); });
+		d.order = full.order;
+		var splitsUsed = [], lastSp = Math.max(nextBossIndex(runState()), 0);
+		full.events.forEach(function (e) { var k = evSplit(e); if (k > lastSp) lastSp = k; });
+		for (var si = 0; si <= lastSp; si++) splitsUsed.push(si);
 		var kos = d.events.filter(function (e) { return e.type === 'ko'; }), deaths = d.events.filter(function (e) { return e.type === 'death'; });
 		var mvp = d.mons.filter(function (m) { return m.ko > 0; })[0];
 		var mine = playerSets();
 		var html = '<div class="hub-head"><div><h2>Frags</h2></div>' +
 			'<div class="hub-head-actions">' + (SOLO ? '' : '<a class="hub-btn" id="frag-solo" href="?view=frags" target="_blank" rel="noopener" title="The frag sheet on its own, it follows this tab live">Open in new tab</a>') +
-			'<button type="button" class="hub-btn" id="frag-csv">Export CSV</button></div></div>';
+			'<button type="button" class="hub-btn" id="frag-csv">Export CSV</button></div></div>' +
+			'<div class="hub-toolbar"><select id="frag-mon" aria-label="Show one Pokémon"><option value="">All Pokémon</option>' + full.mons.map(function (m) {
+				return '<option value="' + esc(m.species) + '"' + (fragMon === m.species ? ' selected' : '') + '>' + esc(label(m.species)) + (isDead(m.species) ? ' (dead)' : '') + '</option>';
+			}).join('') + '</select><select id="frag-split" aria-label="Show one split"><option value="">All splits</option>' + splitsUsed.map(function (k) {
+				return '<option value="' + k + '"' + (only === k ? ' selected' : '') + '>' + (k + 1) + ' · ' + esc(splitShort(k)) + '</option>';
+			}).join('') + '</select></div>';
 		var missing = (function () {
 			var rs = runState(), per = {};
 			kos.forEach(function (e) { if (e.foe) per[e.foe.trainer] = (per[e.foe.trainer] || 0) + 1; });
+			if (fragMon) return 0; // per Pokémon nobody can tell which unlogged KO was whose
 			var n = Object.keys(per).reduce(function (n, tid) { return n + (trainerBeaten(tid, rs) && P.trainers[tid] ? Math.max(0, P.trainers[tid].team.length - per[tid]) : 0); }, 0);
-			P.bosses.forEach(function (b) { var tid = bossTrainer(b, rs); if (rs.beaten[b.key] && P.trainers[tid] && !per[tid]) n += P.trainers[tid].team.length; });
+			P.bosses.forEach(function (b, bi) { var tid = bossTrainer(b, rs); if ((only === null || bi === only) && rs.beaten[b.key] && P.trainers[tid] && !per[tid]) n += P.trainers[tid].team.length; });
 			return n;
 		})();
-		html += '<div class="kstrip"><div class="ks"><b>' + kos.length + '</b><span>frags' + (missing ? ' (+' + missing + ' not logged)' : '') + '</span></div><div class="ks"><b class="' + (deaths.length ? 'bad' : '') + '">' + deaths.length + '</b><span>' + (deaths.length === 1 ? 'death' : 'deaths') + '</span></div>' +
-			(deaths.length ? '<div class="ks"><b>' + (missing ? '≥' : '') + (kos.length / deaths.length).toFixed(1) + '</b><span>frags per death' + (missing ? ' (of logged)' : '') + '</span></div>' : '') +
-			'<div class="ks mvp"><span>' + (missing ? 'MVP of logged' : 'MVP') + '</span>' + (mvp ? sprite(mvp.species, 'md') + '<b>' + esc(nickFor(mvp.species) || mvp.species) + '</b><span>' + (nickFor(mvp.species) ? esc(mvp.species) + ' · ' : '') + mvp.ko + ' frags</span>' : '<b>-</b>') + '</div></div>';
-		if (kos.length || deaths.length) html += '<div class="hub-card"><h3>Frags per split</h3>' + splitChart(d) + '</div>';
-		html += '<div class="hub-card"><h3>Per Pokémon</h3>' + fragRows(d) + '</div>';
+		html += '<div class="hub-card"><h3>Per Pokémon <span class="hub-muted">' + kos.length + ' frag' + (kos.length === 1 ? '' : 's') + (missing ? ' (+' + missing + ' not logged)' : '') + (deaths.length ? ' · ' + deaths.length + ' died' : '') + '</span></h3>' + fragRows(d) + '</div>';
+		if (kos.length) html += '<div class="hub-card"><h3>' + (only === null ? 'Frags added up per split' : 'Frags added up per fight') + '</h3>' + fragRace(d, only) + '</div>';
+		if (kos.length || deaths.length) html += '<div class="hub-card"><h3>' + (only === null ? 'Who carried each split' : 'Who carried each fight') + '</h3>' + (only === null ? splitChart(d) : fightStack(d, only)) + '</div>';
 		html += '<div class="hub-card log-card"><div class="log-head"><h3>Battle log ' + count(d.events.length) + '</h3><span class="hub-muted">Newest first</span></div>' +
 			'<div class="frag-inline"><span class="fi-label">Add by hand</span><select id="fa-type" aria-label="What happened"><option value="ko">KO\'d</option><option value="death">Died to</option></select>' +
 			'<select id="fa-mine" aria-label="My Pokémon"><option value="">My Pokémon…</option>' + uniq(mine.map(function (m) { return m.species; }).concat(deadSpecies())).map(function (sp) {
@@ -1163,7 +1234,8 @@
 		(function () {
 			var rs = runState(), logged = {};
 			d.events.forEach(function (e) { if (e.foe) logged[e.foe.trainer] = 1; });
-			var quiet = P.bosses.filter(function (b) { var tid = bossTrainer(b, rs); return rs.beaten[b.key] && !logged[tid]; });
+			if (fragMon) return;
+			var quiet = P.bosses.filter(function (b, bi) { var tid = bossTrainer(b, rs); return (fragSplit === null || bi === fragSplit) && rs.beaten[b.key] && !logged[tid]; });
 			if (quiet.length) html += '<p class="hub-muted small log-quiet">No battle logged: ' + quiet.map(function (b) { return '<b>' + esc(b.key) + '</b>' + (typeof rs.beaten[b.key] === 'string' ? ' (' + esc(fmtTime(rs.beaten[b.key]).replace(/ \d\d:\d\d$/, '')) + ')' : ''); }).join(', ') + '.</p>';
 		})();
 		view.innerHTML = html + '</div>';
@@ -1573,7 +1645,30 @@
 	// "+" (the old Range Compare button) applies that move with the middle roll. Under the main result you see every roll
 	// as the HP that would be left: clicking one sets the roll of the last hit of that move, or adds a hit for another move.
 	// Hits in a row always count from the HP that is left. Undo takes the last hit back; Full HP clears the side.
-	var hitLog = [];
+	var hitLog = [], rpOpen = false; // the rolls show only after a + was clicked, until you close them
+	// the side buttons (Type, Stats, HP, Moves) are placed by the original page from where the panels sit: place them again after the layout moves
+	// Each button sits level with the section it folds (data-set), never on top of the button above it.
+	function relayoutSides() {
+		var wr = document.querySelector('body > .wrapper'), z = (wr && parseFloat(wr.style.zoom)) || 1;
+		['l-side-button', 'r-side-button'].forEach(function (c) {
+			var prevBottom = -Infinity, list = Array.prototype.slice.call(document.getElementsByClassName(c));
+			var sisTop = function (btn) {
+				var sis = document.getElementsByClassName(btn.getAttribute('data-set'))[0];
+				return sis && !sis.hidden && sis.getClientRects().length ? (sis.getBoundingClientRect().top - btn.parentNode.getBoundingClientRect().top) / z : null;
+			};
+			list.forEach(function (btn, i) {
+				if (!btn.parentNode) return;
+				var top = sisTop(btn);
+				// a folded section: the button goes just above the next section that is still open
+				if (top === null) for (var j = i + 1; j < list.length; j++) { var nt = sisTop(list[j]); if (nt !== null) { top = nt - btn.offsetHeight - 4; break; } }
+				if (top === null || top < prevBottom) top = prevBottom === -Infinity ? Math.max(0, top || 0) : prevBottom;
+				btn.style.top = Math.round(top) + 'px';
+				prevBottom = top + btn.offsetHeight + 4;
+			});
+		});
+	}
+	// the original page places them on a click too, from a different reference: correct it right after
+	$(document).on('click', '.l-side-button, .r-side-button', function () { setTimeout(relayoutSides, 0); });
 	function rollsOf(dmg) {
 		if (typeof dmg === 'number') return [dmg];
 		if (!dmg || !dmg.length) return [];
@@ -1600,7 +1695,7 @@
 		var host = el('roll-pick');
 		if (!host) return;
 		var $sel = $('.result-move:checked'), rid = $sel.attr('id') || '', result = rid && window.findDamageResult ? findDamageResult($sel) : null;
-		if (!result) { host.innerHTML = ''; return; }
+		if (!result || !rpOpen) { if (host.innerHTML) { host.innerHTML = ''; relayoutSides(); } return; }
 		var side = defSideOf(rid), hp = hpOf(side), rolls = rollsOf(result.damage), last = lastHit(side);
 		var editing = last && last.rid === rid, base = editing ? last.before : hp.cur;
 		var crit = rolls.length && rolls[rolls.length - 1] > 0 ? critRolls(result) : [];
@@ -1618,9 +1713,11 @@
 		host.innerHTML = '<div class="rp-head"><b>' + esc(result.move.name) + ' on ' + esc(result.defender.name) + '</b><span class="rp-now">' + hp.cur + '/' + hp.max + ' HP</span>' +
 			'<span class="rp-hint">' + (editing ? 'click a roll to change this hit' : 'click a roll to apply it') + '</span>' +
 			(log.length ? '<span class="rp-log">' + log.map(function (h) { return esc(h.label) + (h.crit ? ' crit' : '') + ' ' + h.dmg; }).join(' · ') + '</span><button type="button" class="si-btn" data-rp="undo">Undo</button>' : '') +
-			(hp.cur < hp.max ? '<button type="button" class="si-btn" data-rp="full">Full HP</button>' : '') + '</div>' +
+			(hp.cur < hp.max ? '<button type="button" class="si-btn" data-rp="full">Full HP</button>' : '') +
+			'<button type="button" class="rp-close" data-rp="close" title="Hide the rolls (the + shows them again)" aria-label="Hide the rolls">×</button></div>' +
 			(rolls.length && rolls[rolls.length - 1] > 0 ? '<div class="rp-row"><span class="rp-lab">HP left</span>' + btns(rolls, false) + '</div>' +
 				(crit.length ? '<div class="rp-row crit"><span class="rp-lab">Crit</span>' + btns(crit, true) + '</div>' : '') : '');
+		relayoutSides();
 	}
 	function applyHit(rid, d, crit, replace) {
 		var side = defSideOf(rid), hp = hpOf(side), last = lastHit(side), name = ($('#' + rid + ' + label').text() || 'Hit').trim();
@@ -1634,6 +1731,7 @@
 	});
 	$(document).on('click', '[data-rp]', function () {
 		var side = el('roll-pick').getAttribute('data-side'), act = this.getAttribute('data-rp');
+		if (act === 'close') { rpOpen = false; rollPickRender(); return; }
 		if (act === 'undo') {
 			for (var i = hitLog.length - 1; i >= 0; i--) if (hitLog[i].side === side) { var h = hitLog.splice(i, 1)[0]; setDefHp(side, h.before); return; }
 		} else {
@@ -1648,6 +1746,7 @@
 		e.preventDefault(); e.stopPropagation();
 		var rid = 'resultMove' + btn.getAttribute('data-side') + btn.getAttribute('data-idx'), $r = $('#' + rid);
 		if (!$r.length) return;
+		rpOpen = true;
 		$r.prop('checked', true).change();
 		var result = findDamageResult($r), rolls = result ? rollsOf(result.damage) : [];
 		if (!rolls.length || rolls[rolls.length - 1] <= 0) return;
@@ -1663,20 +1762,26 @@
 		// a different Pokémon on a side starts its hit list over
 		$(document).on('change', '.set-selector', function () { var side = $(this).closest('#p1').length ? 'p1' : $(this).closest('#p2').length ? 'p2' : ''; if (side) hitLog = hitLog.filter(function (h) { return h.side !== side; }); });
 		$('.btn-range-add').attr('title', 'Apply this hit (middle roll)');
+		if (window.ResizeObserver) {
+			var ro = new ResizeObserver(function () { relayoutSides(); });
+			['.main-result-group', '.move-result-group', '#p1', '#p2'].forEach(function (q) { var n = document.querySelector(q); if (n) ro.observe(n); });
+		}
+		$(window).on('resize', function () { setTimeout(relayoutSides, 50); });
+		setTimeout(relayoutSides, 300);
+		if (false) {
+		}
 		rollPickRender();
 	});
 
 	// ---------- before the fight: a checklist above the trainer notes ----------
 	// Automatic rows come from the party in your last save (HP, status, level against the cap).
 	// Your own rows are one list for every fight; ticks count per trainer and per attempt.
-	// no ready-made checks: you add your own. The four that used to come with it are dropped unless you changed their text.
-	var PREP_OLD = {p0: 'Saved the game', p1: 'Lead in the first slot', p2: 'Held items set', p3: 'Healing items in the bag'};
-	function prepList() {
-		var l = RnbStore.global('prepList', []);
-		var kept = l.filter(function (x) { return PREP_OLD[x.id] !== x.text; });
-		if (kept.length !== l.length) RnbStore.setGlobal('prepList', kept);
-		return kept;
+	// your own checks belong to one fight (per trainer, kept over attempts). The old list that showed at every fight is dropped.
+	function prepList(tr) {
+		if (RnbStore.global('prepList', null)) RnbStore.setGlobal('prepList', null);
+		return tr ? (RnbStore.global('prepLists', {})[tr] || []) : [];
 	}
+	function savePrepList(tr, l) { var all = RnbStore.global('prepLists', {}); if (l.length) all[tr] = l; else delete all[tr]; RnbStore.setGlobal('prepLists', all); }
 	function statusName(st) {
 		if (!st) return '';
 		if (st & 7) return 'asleep';
@@ -1706,7 +1811,7 @@
 			notes.parentNode.insertBefore(box, notes);
 			box.addEventListener('toggle', function () { var t = RnbStore.global('tidy', {}); t.prep = box.open; RnbStore.setGlobal('tidy', t); });
 		}
-		var tr = prepTrainer(), auto = prepAuto(), list = prepList(), ticks = (RnbStore.get('prepTicks', {})[tr] || {});
+		var tr = prepTrainer(), auto = prepAuto(), list = prepList(tr), ticks = (RnbStore.get('prepTicks', {})[tr] || {});
 		var known = auto.filter(function (r) { return r.ok !== null; });
 		var done = known.filter(function (r) { return r.ok; }).length + list.filter(function (x) { return ticks[x.id]; }).length, total = known.length + list.length;
 		$('#prep-name').text(tr ? '· ' + tname(tr) : '');
@@ -1731,18 +1836,25 @@
 		renderPrep();
 	});
 	$(document).on('input', '#prep-own .prep-text', function () {
-		var id = $(this).closest('li').attr('data-prep-id'), v = this.value, l = prepList();
-		l.forEach(function (x) { if (x.id === id) x.text = v; }); RnbStore.setGlobal('prepList', l);
+		var tr = prepTrainer(), id = $(this).closest('li').attr('data-prep-id'), v = this.value, l = prepList(tr);
+		l.forEach(function (x) { if (x.id === id) x.text = v; }); savePrepList(tr, l);
+	});
+	// a check left empty goes away when you leave it
+	$(document).on('change blur', '#prep-own .prep-text', function () {
+		if (this.value.trim()) return;
+		var tr = prepTrainer(), id = $(this).closest('li').attr('data-prep-id');
+		savePrepList(tr, prepList(tr).filter(function (x) { return x.id !== id; })); setTimeout(function () { renderPrep(true); }, 0);
 	});
 	$(document).on('keydown', '#prep-own .prep-text', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('[data-prep="add"]').click(); } });
 	$(document).on('click', '#prep-own .prep-del', function () {
-		var id = $(this).closest('li').attr('data-prep-id');
-		RnbStore.setGlobal('prepList', prepList().filter(function (x) { return x.id !== id; })); renderPrep(true);
+		var tr = prepTrainer(), id = $(this).closest('li').attr('data-prep-id');
+		savePrepList(tr, prepList(tr).filter(function (x) { return x.id !== id; })); renderPrep(true);
 	});
 	$(document).on('click', '[data-prep]', function () {
 		var act = this.getAttribute('data-prep'), tr = prepTrainer();
 		if (act === 'clear') { if (tr) RnbStore.update('prepTicks', {}, function (all) { delete all[tr]; }); renderPrep(true); return; }
-		var l = prepList(); l.push({id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text: ''}); RnbStore.setGlobal('prepList', l);
+		if (!tr) return;
+		var l = prepList(tr); l.push({id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text: ''}); savePrepList(tr, l);
 		renderPrep(true); var inp = $('#prep-own .prep-text').last()[0]; if (inp) inp.focus();
 	});
 
@@ -2128,6 +2240,8 @@
 		rnbToast('Changed to ' + esc(label(sp)) + '.');
 	});
 	$(document).on('click', '#frag-csv', exportCsv);
+	$(document).on('change', '#frag-split', function () { fragSplit = this.value === '' ? null : +this.value; renderFrags(); });
+	$(document).on('change', '#frag-mon', function () { fragMon = this.value; renderFrags(); });
 	$(document).on('change', '#fa-trainer', function () {
 		faPick = this.value;
 		var t = P.trainers[faPick];

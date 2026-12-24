@@ -256,6 +256,8 @@ function goTrainer(i) { set = {trainer: Math.min(TR.length - 1, Math.max(0, i))}
 function log(type, foe, trainer) {
   if (!sel) { note('Pick your Pokémon first.'); return false; }
   if (!foe) return false;
+  // a Nuzlocke: a dead Pokémon cannot KO anything or die a second time
+  if (mons[sel] && mons[sel].dead) { note((mons[sel].nick || mons[sel].species) + ' is dead. Pick a living Pokémon (double-click to undo a death by mistake).'); return false; }
   put('kos', uid(), {type, mon: sel, foe, trainer, split: trainer != null ? TR[trainer][2] : curSplit(), t: new Date().toISOString()});
   if (type === 'death' && mons[sel] && !mons[sel].dead) { put('mons', sel, Object.assign({}, mons[sel], {dead: true})); const a = monList().find(m => !m.dead && m.id !== sel); sel = a ? a.id : sel; }
   note(''); return true;

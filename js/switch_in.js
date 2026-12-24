@@ -469,6 +469,8 @@
 		var stay = !!(opts && opts.stay === true);
 		var opp = currentOpponent(), me = currentPlayer();
 		if (!opp || !me.set) return;
+		// a Nuzlocke: a dead Pokémon cannot KO anything
+		if (isDeadMine(me.species)) { rnbToast('<b>' + esc(myName()) + '</b> is dead. Load the Pokémon you have out, then log the KO.'); return; }
 		var data = predict();
 		var id = RnbEvents.add({type: 'ko', mine: me, foe: {species: opp.species, trainer: opp.trainer, set: opp.full}});
 		setFainted(opp.trainer, opp.full, true);
@@ -492,6 +494,7 @@
 	function logDeath() {
 		var opp = currentOpponent(), me = currentPlayer();
 		if (!me.set) return;
+		if (isDeadMine(me.species)) { rnbToast('<b>' + esc(myName()) + '</b> is already dead. Load the Pokémon you have out.'); return; }
 		var name = myName();
 		// cause: the opposing move selected in the calculator, if one is (crit when its crit button is on)
 		var sel = $('input.result-move:checked').attr('id') || '', cause = '';
@@ -508,7 +511,9 @@
 		if (nextMine) loadMine(nextMine); else window.updateSwitchIn();
 		var nextName = nextMine ? ((window.rnbHub && window.rnbHub.nick(nextMine.substring(0, nextMine.indexOf(' (')))) || nextMine.substring(0, nextMine.indexOf(' ('))) : '';
 		rnbToast('<b>' + esc(name) + '</b> fainted' + (opp ? ' to <b>' + esc(opp.species) + '</b>' : '') + (marked ? ', marked dead' : '') +
-			(nextMine ? '. Now in: <b>' + esc(nextName) + '</b> (click another of your icons to change)' : ''), function () {
+			(nextMine ? '. Now in: <b>' + esc(nextName) + '</b> (click another of your icons to change)'
+				// the whole party is down: in a Nuzlocke the run ends here
+				: $('#team-poke-list .trainer-pok').length ? '. <b>Your whole party is down: the run is over.</b> <button type="button" class="hub-link" data-tab-go="notes">Reset it on Notes &amp; data</button>' : ''), function () {
 			RnbEvents.remove(id);
 			if (marked && window.rnbHub.unmarkDead) window.rnbHub.unmarkDead(marked);
 			loadMine(me.set);
